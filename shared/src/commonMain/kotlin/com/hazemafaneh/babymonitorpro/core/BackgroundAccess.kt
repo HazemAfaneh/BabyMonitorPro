@@ -45,4 +45,12 @@ expect object BackgroundAccess {
 
     /** False where none of this applies — desktop, browser, iOS. */
     val isRelevant: Boolean
+
+    /**
+     * True where only playing sound keeps a hidden app running, and so keeps alerts coming.
+     *
+     * That is iOS. Some thirty seconds after the app leaves the screen with the sound off, it
+     * is suspended: the sockets go, and nothing can tell the parent that anything happened.
+     */
+    val alertsNeedSoundWhenHidden: Boolean
 }
