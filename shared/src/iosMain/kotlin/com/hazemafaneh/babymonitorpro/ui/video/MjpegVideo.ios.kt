@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.video
 
+import com.hazemafaneh.babymonitorpro.ui.nav.screenHasOpened
+import androidx.compose.foundation.layout.Box
 import com.hazemafaneh.babymonitorpro.watch.VideoFeed
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
@@ -100,6 +102,14 @@ actual fun MjpegVideo(
                 true
             }
         }
+    }
+
+    // A native view shows through a hole cut in the canvas. While the screen is still fading in
+    // the hole goes no further than the app's own background, which would flash up where the
+    // black should be. Frames are already arriving, so there is a picture the moment it is let in.
+    if (!screenHasOpened()) {
+        Box(modifier)
+        return
     }
 
     UIKitView(

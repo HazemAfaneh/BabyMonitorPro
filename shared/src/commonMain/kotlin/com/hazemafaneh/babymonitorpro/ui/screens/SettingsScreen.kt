@@ -1,5 +1,12 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.video.JpegFrameView
+import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.ui.nav.rises
+import com.hazemafaneh.babymonitorpro.ui.nav.Shared
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.flow.Flow
 import com.hazemafaneh.babymonitorpro.ui.layout.WindowClass
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -60,7 +67,6 @@ import com.hazemafaneh.babymonitorpro.core.isTelevision
 import com.hazemafaneh.babymonitorpro.core.supportsCameraRole
 import com.hazemafaneh.babymonitorpro.core.supportsNotifications
 import com.hazemafaneh.babymonitorpro.detect.MotionDetector
-import com.hazemafaneh.babymonitorpro.detect.SoundDetector
 import com.hazemafaneh.babymonitorpro.di.BroadcasterHolder
 import com.hazemafaneh.babymonitorpro.server.BroadcastState
 import com.hazemafaneh.babymonitorpro.store.AppSettings
@@ -121,6 +127,8 @@ fun SettingsScreen(
     onBack: (() -> Unit)?,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    /** What the camera sees, kept in view while its settings change. For a window without it. */
+    showPreview: Boolean = false,
 ) {
     val settings = koinInject<AppSettings>()
     val broadcaster = koinInject<BroadcasterHolder>().broadcaster
@@ -924,7 +932,8 @@ fun SettingsScreen(
                 .padding(horizontal = window.gutter()),
         ) {
             header()
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.xl)) {
+            if (showPreview) PreviewTile(broadcaster?.frames, state)
+            Row(Modifier.weight(1f).rises(), horizontalArrangement = Arrangement.spacedBy(Space.xl)) {
                 Column(
                     Modifier.width(SECTIONS_WIDTH).verticalScroll(rememberScrollState()),
                     content = general,
@@ -936,6 +945,29 @@ fun SettingsScreen(
                         .widthIn(max = CONTENT_MAX_WIDTH),
                     content = details,
                 )
+            }
+        }
+        return
+    }
+
+    if (showPreview) {
+        // Held above the scroll: turning the lens round or lowering the picture is done lower
+        // down, and this is where it shows.
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .safeDrawingPadding()
+                .wrapContentWidth(Alignment.CenterHorizontally)
+                .widthIn(max = CONTENT_MAX_WIDTH)
+                .fillMaxWidth()
+                .padding(horizontal = window.gutter()),
+        ) {
+            header()
+            PreviewTile(broadcaster?.frames, state)
+            Column(Modifier.weight(1f).rises().verticalScroll(rememberScrollState())) {
+                general()
+                details()
             }
         }
         return
@@ -960,6 +992,40 @@ fun SettingsScreen(
         details()
     }
 }
+
+/** The camera screen's picture, small, with what it is doing beside it. */
+@Composable
+private fun PreviewTile(frames: Flow<ByteArray>?, state: BroadcastState) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        JpegFrameView(
+            frames = frames?.takeIf { state.running },
+            contentDescription = "What the camera sees",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(TILE_WIDTH, TILE_HEIGHT)
+                .shared(Shared.Preview)
+                .clip(MaterialTheme.shapes.medium)
+                .background(PREVIEW_GROUND),
+        )
+        Spacer(Modifier.width(Space.sm))
+        Text(
+            text = when {
+                !state.running -> "The camera is off. Start broadcasting to see changes here."
+                state.syntheticVideo -> "Sending a test pattern"
+                else -> "This is what viewers see"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+private val TILE_WIDTH = 128.dp
+private val TILE_HEIGHT = 72.dp
 
 /** The two halves of this screen, one shown at a time. */
 private enum class SettingsSection(val label: String) {

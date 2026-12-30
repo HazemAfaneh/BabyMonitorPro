@@ -1,14 +1,17 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedCard
+import com.hazemafaneh.babymonitorpro.ui.nav.rises
+import com.hazemafaneh.babymonitorpro.ui.nav.onShared
+import com.hazemafaneh.babymonitorpro.ui.nav.SharedSurface
+import com.hazemafaneh.babymonitorpro.ui.components.RoleHeader
 import com.hazemafaneh.babymonitorpro.ui.nav.sharedName
 import com.hazemafaneh.babymonitorpro.ui.nav.sharedMark
 import com.hazemafaneh.babymonitorpro.ui.nav.shared
-import com.hazemafaneh.babymonitorpro.ui.nav.Shared
 import com.hazemafaneh.babymonitorpro.core.Role
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,7 +77,6 @@ import com.hazemafaneh.babymonitorpro.discovery.createBrowser
 import com.hazemafaneh.babymonitorpro.discovery.ownLanAddresses
 import com.hazemafaneh.babymonitorpro.store.AppSettings
 import com.hazemafaneh.babymonitorpro.ui.components.Chevron
-import com.hazemafaneh.babymonitorpro.ui.components.PrivacyLine
 import com.hazemafaneh.babymonitorpro.ui.components.SectionLabel
 import com.hazemafaneh.babymonitorpro.ui.layout.gutter
 import com.hazemafaneh.babymonitorpro.ui.layout.rememberWindowClass
@@ -213,10 +215,12 @@ fun FindCameraScreen(
         onDispose { browser?.stop() }
     }
 
+    // Beside its own picture this list stays on screen, and the moment is over.
+    LaunchedEffect(watching) { if (watching != null) paired = null }
     val justPaired = paired
     if (justPaired != null) {
         PairingCelebration(
-            cameraName = justPaired.name,
+            camera = justPaired,
             onDone = { onConnect(justPaired) },
         )
         return
@@ -264,7 +268,6 @@ fun FindCameraScreen(
 
     Column(
         modifier = Modifier
-            .shared(Shared.RoleScreen(Role.VIEWER))
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
@@ -281,29 +284,7 @@ fun FindCameraScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = CONTENT_MAX_WIDTH)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = Space.xxs, bottom = Space.sm)
-                    .heightIn(min = Touch.min),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // The moon is the viewer role's mark, the same one the role picker's second
-                // card carries — so arriving here confirms which half of the app you chose.
-                IconPlate(
-                    icon = BmpIcons.Moon,
-                    fill = BmpTheme.tints.grape.fill,
-                    contentColor = BmpTheme.tints.grape.glyph,
-                    size = PlateSize.small,
-                )
-                Spacer(Modifier.width(Space.xs))
-                Text(
-                    text = "Find your camera",
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = TITLE_TEXT),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
+            RoleHeader(Role.VIEWER, Modifier.padding(top = Space.xs, bottom = Space.sm)) {
                 TextButton(
                     onClick = onBack,
                     colors = ButtonDefaults.textButtonColors(
@@ -318,6 +299,7 @@ fun FindCameraScreen(
                 }
             }
 
+            Column(Modifier.rises()) {
             // Discovery owns the top card at full width. It is the route that costs the
             // parent nothing, and the two below it are the ways out when it fails.
             DiscoveryCard(
@@ -501,6 +483,7 @@ fun FindCameraScreen(
                 },
             )
             Spacer(Modifier.height(Space.xl))
+            }
         }
     }
 }
@@ -668,14 +651,16 @@ private fun DiscoveredRow(
     val addressColor =
         if (highlighted) lemon.glyph else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Surface(
+    SharedSurface(
+        key = camera.sharedCard(),
+        color = fill,
+        border = border,
+        borderWidth = CARD_BORDER,
+        shape = RoundedCornerShape(ROW_RADIUS),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(ROW_RADIUS))
             .pressable(onClick = onClick, wide = true),
-        color = fill,
-        shape = RoundedCornerShape(ROW_RADIUS),
-        border = BorderStroke(CARD_BORDER, border),
     ) {
         Row(
             Modifier
@@ -712,10 +697,11 @@ private fun DiscoveredRow(
                     ),
                     color = addressColor,
                     maxLines = 1,
+                    modifier = Modifier.onShared(),
                 )
             }
             Spacer(Modifier.width(Space.xs))
-            Chevron(color = addressColor)
+            Box(Modifier.onShared()) { Chevron(color = addressColor) }
         }
     }
 }

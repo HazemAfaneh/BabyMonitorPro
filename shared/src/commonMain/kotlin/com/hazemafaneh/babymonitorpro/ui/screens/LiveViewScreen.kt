@@ -1,5 +1,8 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedCard
+import com.hazemafaneh.babymonitorpro.ui.nav.onShared
+import com.hazemafaneh.babymonitorpro.ui.nav.SharedSurface
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
@@ -80,7 +83,6 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlin.time.Instant
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.Dp
 import com.hazemafaneh.babymonitorpro.ui.components.CARD_BORDER
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
@@ -971,13 +973,14 @@ private fun BottomBar(
     // spacer as an item and broke the controls across three lines in an order nobody chose.
     val stacked = rememberWindowClass().isCompact
 
-    Surface(
+    SharedSurface(
+        key = mark.sharedCard(),
+        shape = MaterialTheme.shapes.extraLarge,
         modifier = Modifier
             .safeDrawingPadding()
             .padding(horizontal = CHROME_INSET)
             .padding(bottom = BAR_BOTTOM)
-            .then(if (fullWidth || stacked) Modifier.fillMaxWidth() else Modifier)
-            .clip(MaterialTheme.shapes.extraLarge),
+            .then(if (fullWidth || stacked) Modifier.fillMaxWidth() else Modifier),
         // Cream and opaque, the same pill the status chip is. The bar is chrome laid over a
         // picture, and chrome that takes its colour from the frame behind it is chrome that
         // disappears exactly when the frame goes dark.
@@ -992,7 +995,7 @@ private fun BottomBar(
                     BarIdentity(mark, name, address, battery, Modifier.weight(1f))
                 }
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().onShared(),
                     horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1017,18 +1020,24 @@ private fun BottomBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BarIdentity(mark, name, address, battery, Modifier.weight(1f))
-                BarControls(
-                    audioOn = audioOn,
-                    audioAvailable = audioAvailable,
-                    audioSupported = audioSupported,
-                    onToggleAudio = onToggleAudio,
-                    onRotate = onRotate,
-                    onCameraControls = onCameraControls,
-                    onPopup = onPopup,
-                    besideList = besideList,
-                    onToggleFullScreen = onToggleFullScreen,
-                    onBack = onBack,
-                )
+                Row(
+                    Modifier.onShared(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BarControls(
+                        audioOn = audioOn,
+                        audioAvailable = audioAvailable,
+                        audioSupported = audioSupported,
+                        onToggleAudio = onToggleAudio,
+                        onRotate = onRotate,
+                        onCameraControls = onCameraControls,
+                        onPopup = onPopup,
+                        besideList = besideList,
+                        onToggleFullScreen = onToggleFullScreen,
+                        onBack = onBack,
+                    )
+                }
             }
         }
     }
@@ -1066,7 +1075,7 @@ private fun BarIdentity(
                     // filled one character per line.
                     modifier = Modifier.weight(1f, fill = false).shared(mark.sharedName()),
                 )
-                BatteryLabel(battery, Modifier.padding(start = Space.xs))
+                BatteryLabel(battery, Modifier.onShared().padding(start = Space.xs))
             }
             // The privacy line's slot on this screen — the address, on your network, right
             // now, under the name of the device it belongs to.
@@ -1076,6 +1085,7 @@ private fun BarIdentity(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.onShared(),
             )
         }
     }
@@ -2208,7 +2218,8 @@ private val STACKED_NAME_WIDTH = 210.dp
 private val BAR_BOTTOM = 26.dp
 private val BAR_H_PADDING = 18.dp
 private val BAR_V_PADDING = 14.dp
-private val BAR_NAME = 15.sp
+/** The size it is in the list, which is where it comes from. */
+private val BAR_NAME = 16.sp
 private val BAR_ADDRESS = 11.5.sp
 private val SOUND_TEXT = 12.5.sp
 private val SOUND_RADIUS = 16.dp
@@ -2228,7 +2239,3 @@ private const val ZOOM_STEP = 0.5f
 private const val PAN_STEP = 0.2f
 
 private const val STALE_FRAME_ALPHA = 0.3f
-
-
-
-

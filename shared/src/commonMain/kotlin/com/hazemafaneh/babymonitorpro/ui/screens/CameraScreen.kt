@@ -1,5 +1,9 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.nav.rises
+import com.hazemafaneh.babymonitorpro.ui.components.RoleHeader
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.hazemafaneh.babymonitorpro.ui.nav.shared
 import com.hazemafaneh.babymonitorpro.ui.nav.Shared
 import com.hazemafaneh.babymonitorpro.core.Role
@@ -69,7 +73,6 @@ import com.hazemafaneh.babymonitorpro.ui.components.PermissionNotice
 import com.hazemafaneh.babymonitorpro.ui.rememberCapturePermissions
 import com.hazemafaneh.babymonitorpro.ui.components.MoonButton
 import com.hazemafaneh.babymonitorpro.ui.components.OverlayPill
-import com.hazemafaneh.babymonitorpro.ui.components.MonoValue
 import com.hazemafaneh.babymonitorpro.ui.components.PrivacyLine
 import com.hazemafaneh.babymonitorpro.ui.components.QrCode
 import com.hazemafaneh.babymonitorpro.ui.components.SectionCard
@@ -216,7 +219,6 @@ fun CameraScreen(
 
     Column(
         modifier = Modifier
-            .shared(Shared.RoleScreen(Role.CAMERA))
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding(),
@@ -242,6 +244,7 @@ fun CameraScreen(
             Row(
                 Modifier
                     .fillMaxSize()
+                    .rises()
                     .padding(horizontal = window.gutter())
                     .padding(bottom = window.gutter()),
                 horizontalArrangement = Arrangement.spacedBy(Space.xl),
@@ -283,6 +286,7 @@ fun CameraScreen(
             Column(
                 Modifier
                     .fillMaxSize()
+                    .rises()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = window.gutter()),
             ) {
@@ -319,52 +323,49 @@ private fun CameraHeader(
     onNightChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(top = Space.xxs, bottom = Space.sm)
-            .heightIn(min = Touch.min),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // The teddy is this camera's identity — the same mark the discovered row and
-        // the live-view bar carry, so a parent recognises the device before reading it.
-        IconPlate(
-            icon = BmpIcons.Crib,
-            fill = BmpTheme.tints.lemon.fill,
-            contentColor = BmpTheme.tints.lemon.glyph,
-            size = PlateSize.small,
-        )
-        Spacer(Modifier.width(Space.xs))
-        Text(
-            text = deviceName,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = HEADER_NAME,
-                lineHeight = HEADER_NAME_LINE,
-            ),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(
-            onClick = onAction,
-            // Blueberry, not marigold. Marigold means live and healthy; a header action is
-            // neither, and the default TextButton reaches for `primary` on its own.
-            colors = ButtonDefaults.textButtonColors(
-                contentColor = MaterialTheme.colorScheme.secondary,
-            ),
+    Column(modifier.padding(top = Space.xs, bottom = Space.xs)) {
+        RoleHeader(Role.CAMERA) {
+            TextButton(
+                onClick = onAction,
+                // Blueberry, not marigold. Marigold means live and healthy; a header action is
+                // neither, and the default TextButton reaches for `primary` on its own.
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.secondary,
+                ),
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = ACTION_TEXT),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            // Beside the existing action rather than buried in Settings: the room goes dark
+            // while the parent is standing in it, which is the moment they need this, and it is
+            // not the moment to go looking for a settings screen.
+            MoonButton(night = night, onNightChanged = onNightChanged)
+        }
+        // This camera's identity — the same mark the discovered row and the live-view bar carry,
+        // so a parent recognises the device before reading it.
+        Row(
+            Modifier.rises().padding(top = Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconPlate(
+                icon = BmpIcons.Crib,
+                fill = BmpTheme.tints.lemon.fill,
+                contentColor = BmpTheme.tints.lemon.glyph,
+                size = PlateSize.small,
+            )
+            Spacer(Modifier.width(Space.xs))
             Text(
-                text = actionLabel,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = ACTION_TEXT),
+                text = deviceName,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = NAME_TEXT),
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        // Beside the existing action rather than buried in Settings: the room goes dark
-        // while the parent is standing in it, which is the moment they need this, and it is
-        // not the moment to go looking for a settings screen.
-        MoonButton(night = night, onNightChanged = onNightChanged)
     }
 }
 
@@ -380,7 +381,8 @@ private fun PreviewBlock(
     modifier: Modifier = Modifier,
 ) {
     // 16:9 until the first frame proves otherwise — it is what the capture preset asks for.
-    var aspect by remember { mutableStateOf(DEFAULT_PREVIEW_ASPECT) }
+    // Saved, so coming back from Settings lands on the shape it left.
+    var aspect by rememberSaveable { mutableStateOf(DEFAULT_PREVIEW_ASPECT) }
     // A running server is not a running picture. Until a frame has actually been decoded the
     // chip says "Starting" rather than "Broadcasting", because amber here means the parent
     // stops checking — and this is precisely the window where there is nothing to see.
@@ -415,6 +417,7 @@ private fun PreviewBlock(
                 // aspectRatio no room to shrink it for a portrait frame, which is the case
                 // this exists to handle. A phone held upright streams upright, uncropped.
                 .aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
+                .shared(Shared.Preview)
                 .clip(MaterialTheme.shapes.large)
                 .border(CARD_BORDER, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
                 // The only dark surface on a day screen, and deliberately so: a nursery at
@@ -766,8 +769,7 @@ private fun broadcastStatus(
     else -> "Not broadcasting" to StatusTone.WAITING
 }
 
-private val HEADER_NAME = 20.sp
-private val HEADER_NAME_LINE = 24.sp
+private val NAME_TEXT = 16.sp
 private val ACTION_TEXT = 13.sp
 private val ADDRESS_TEXT = 23.sp
 private val HINT_TEXT = 12.5.sp
@@ -776,10 +778,10 @@ private val DIVIDER_GAP = 14.dp
 private val PHONE_QR_SIZE = 96.dp
 
 /** The picture's ground, and the only dark surface the day scheme has. */
-private val PREVIEW_GROUND = Color(0xFF17181F)
+internal val PREVIEW_GROUND = Color(0xFF17181F)
 
 /** Prose printed on that ground — cream, held back so it reads as chrome, not content. */
-private val PREVIEW_GROUND_TEXT = Color(0xFFB8B2A8)
+internal val PREVIEW_GROUND_TEXT = Color(0xFFB8B2A8)
 
 private const val COPIED_VISIBLE_MILLIS = 1600L
 private const val DEFAULT_PREVIEW_ASPECT = 16f / 9f

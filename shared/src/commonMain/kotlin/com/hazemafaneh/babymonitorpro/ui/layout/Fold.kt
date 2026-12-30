@@ -64,7 +64,7 @@ fun settingsSplit(width: Dp, height: Dp, fold: Fold): Split? = when {
     else -> Split(width / 2, 0.dp)
 }
 
-private val MIN_TWO_PANE_HEIGHT = 480.dp
+internal val MIN_TWO_PANE_HEIGHT = 480.dp
 private val SETTINGS_BREAKPOINT = 720.dp
 private val NARROW_LIST = 280.dp
 private val WIDE_LIST = 340.dp

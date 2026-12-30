@@ -1,5 +1,26 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import kotlin.math.ceil
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.animation.core.animateFloatAsState
+import com.hazemafaneh.babymonitorpro.ui.nav.screenChange
+import com.hazemafaneh.babymonitorpro.ui.nav.SETTLE
+import com.hazemafaneh.babymonitorpro.ui.nav.MOVE_MILLIS
+import com.hazemafaneh.babymonitorpro.ui.nav.LocalSharedScope
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
@@ -89,6 +110,15 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
+        // The highlight belongs to the strip rather than to a tab, which is what lets it slide.
+        val still = LocalSharedScope.current == null
+        val scheme = MaterialTheme.colorScheme
+        val pills = remember { mutableStateMapOf<HomeTab, Rect>() }
+        // Which tab, rather than where: measured positions can then change without it chasing them.
+        val highlight by animateFloatAsState(
+            targetValue = tab.ordinal.toFloat(),
+            animationSpec = if (still) snap() else tween(MOVE_MILLIS, easing = SETTLE),
+        )
         Row(
             Modifier
                 // Not the bottom: that is the navigation bar's height, and taken here it opened
@@ -100,7 +130,27 @@ fun HomeScreen(
                 )
                 .padding(horizontal = window.gutter())
                 .padding(top = tvOverscan() + Space.sm, bottom = Space.xs)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .drawBehind {
+                    fun pill(at: Rect, fill: Color, line: Color) {
+                        val stroke = TAB_BORDER.toPx()
+                        val radius = CornerRadius(at.height / 2)
+                        drawRoundRect(fill, at.topLeft, at.size, radius)
+                        drawRoundRect(
+                            line,
+                            at.topLeft + Offset(stroke / 2, stroke / 2),
+                            Size(at.width - stroke, at.height - stroke),
+                            radius,
+                            Stroke(stroke),
+                        )
+                    }
+                    for (at in pills.values) pill(at, scheme.surface, scheme.outlineVariant)
+                    val from = pills[HomeTab.entries[highlight.toInt()]]
+                    val to = pills[HomeTab.entries[ceil(highlight).toInt()]]
+                    if (from != null && to != null) {
+                        pill(lerp(from, to, highlight % 1f), scheme.secondaryContainer, scheme.secondary)
+                    }
+                },
             horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             for (entry in HomeTab.entries) {
@@ -116,6 +166,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .weight(1f)
                         .widthIn(max = TAB_MAX_WIDTH)
+                        .onPlaced { pills[entry] = it.boundsInParent() }
                         // The remote lands on the tab strip, not inside the content: it is
                         // the top of the screen's focus path, and every other target is one
                         // press down from it.
@@ -132,7 +183,11 @@ fun HomeScreen(
                 .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 .safeDrawingPadding(),
         ) {
-            when (tab) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = { screenChange(still) },
+                modifier = Modifier.fillMaxSize(),
+            ) { shown -> when (shown) {
                 HomeTab.MONITOR -> RolePickerScreen(lastRole = lastRole, onPick = onPick)
                 HomeTab.SETTINGS -> SettingsScreen(
                     night = night,
@@ -143,7 +198,7 @@ fun HomeScreen(
                 )
 
                 HomeTab.ABOUT -> AboutScreen()
-            }
+            } }
         }
     }
 }
@@ -163,6 +218,9 @@ private fun TabPill(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val content by animateColorAsState(
+        if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+    )
     Surface(
         modifier = modifier
             .heightIn(min = Touch.min)
@@ -172,11 +230,8 @@ private fun TabPill(
                 focusShape = MaterialTheme.shapes.extraLarge,
             ),
         shape = MaterialTheme.shapes.extraLarge,
-        color = if (selected) scheme.secondaryContainer else scheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            TAB_BORDER,
-            if (selected) scheme.secondary else scheme.outlineVariant,
-        ),
+        // Drawn by the strip.
+        color = Color.Transparent,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.xs, vertical = TAB_V_PADDING),
@@ -186,7 +241,7 @@ private fun TabPill(
             Icon(
                 imageVector = tab.icon,
                 contentDescription = null,
-                tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                tint = content,
                 modifier = Modifier.size(TAB_ICON),
             )
             Spacer(Modifier.width(Space.xs))
@@ -194,7 +249,7 @@ private fun TabPill(
                 text = tab.label,
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = TAB_TEXT),
                 fontWeight = FontWeight.Bold,
-                color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                color = content,
                 // A tab label never wraps. That is the whole of the bug above.
                 maxLines = 1,
                 softWrap = false,

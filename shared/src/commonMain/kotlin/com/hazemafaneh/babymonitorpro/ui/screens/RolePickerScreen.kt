@@ -1,13 +1,15 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
-import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.ui.nav.onShared
+import com.hazemafaneh.babymonitorpro.ui.nav.SharedSurface
+import com.hazemafaneh.babymonitorpro.ui.components.tint
+import com.hazemafaneh.babymonitorpro.ui.components.RoleTitle
+import com.hazemafaneh.babymonitorpro.ui.components.RoleMark
 import com.hazemafaneh.babymonitorpro.ui.nav.Shared
 import com.hazemafaneh.babymonitorpro.ui.layout.rememberWindowClass
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -25,13 +27,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hazemafaneh.babymonitorpro.ui.components.pressable
@@ -44,7 +44,6 @@ import com.hazemafaneh.babymonitorpro.ui.components.PlateSize
 import com.hazemafaneh.babymonitorpro.ui.icons.BmpIcons
 import com.hazemafaneh.babymonitorpro.ui.theme.BmpTheme
 import com.hazemafaneh.babymonitorpro.ui.theme.Space
-import com.hazemafaneh.babymonitorpro.ui.theme.Tint
 
 /**
  * Which end of the monitor this device is.
@@ -139,21 +138,17 @@ fun RolePickerScreen(
 
             val cameraCard = @Composable { cardModifier: Modifier ->
                 RoleCard(
-                    icon = BmpIcons.Camera,
-                    tint = tints.sky,
-                    title = "Use this device\nas Camera",
+                    role = Role.CAMERA,
                     description = "Stays in the nursery. Broadcasts video and sound to " +
                         "your other devices.",
                     highlighted = lastRole == Role.CAMERA,
                     onClick = { onPick(Role.CAMERA) },
-                    modifier = cardModifier.shared(Shared.RoleScreen(Role.CAMERA), MaterialTheme.shapes.extraLarge),
+                    modifier = cardModifier,
                 )
             }
             val watchCard = @Composable { cardModifier: Modifier ->
                 RoleCard(
-                    icon = BmpIcons.Moon,
-                    tint = tints.grape,
-                    title = "Watch a camera",
+                    role = Role.VIEWER,
                     description = if (supportsCameraRole) {
                         "Find the nursery camera on this network and open the live view."
                     } else {
@@ -163,7 +158,7 @@ fun RolePickerScreen(
                     },
                     highlighted = lastRole == Role.VIEWER,
                     onClick = { onPick(Role.VIEWER) },
-                    modifier = cardModifier.shared(Shared.RoleScreen(Role.VIEWER), MaterialTheme.shapes.extraLarge),
+                    modifier = cardModifier,
                 )
             }
 
@@ -201,37 +196,32 @@ fun RolePickerScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoleCard(
-    icon: ImageVector,
-    tint: Tint,
-    title: String,
+    role: Role,
     description: String,
     highlighted: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    val tint = role.tint
+    val shape = MaterialTheme.shapes.extraLarge
+    // The border, not a shadow. Depth in this app is ground → surface → tint, and a shadow under
+    // a cream card on a cream ground is a grey smudge, not a lift.
+    SharedSurface(
+        key = Shared.RoleCard(role),
+        color = tint.fill,
+        border = tint.border,
+        borderWidth = CARD_BORDER,
+        shape = shape,
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.extraLarge)
+            .clip(shape)
             // The ring follows the card's own radius; the default is the smaller card shape
             // and drew a rounded rectangle cutting across these corners.
-            .pressable(onClick = onClick, focusShape = MaterialTheme.shapes.extraLarge),
-        color = tint.fill,
-        shape = MaterialTheme.shapes.extraLarge,
-        // The border, not a shadow. Depth in this app is ground → surface → tint, and a
-        // shadow under a cream card on a cream ground is a grey smudge, not a lift.
-        border = BorderStroke(CARD_BORDER, tint.border),
+            .pressable(onClick = onClick, focusShape = shape),
     ) {
         Column(Modifier.padding(horizontal = Space.xl, vertical = CARD_PADDING_VERTICAL)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // White, so the glyph reads as sitting on the card rather than being
-                // printed into it.
-                IconPlate(
-                    icon = icon,
-                    fill = MaterialTheme.colorScheme.surface,
-                    contentColor = tint.glyph,
-                    size = PlateSize.medium,
-                )
+                RoleMark(role)
                 Spacer(Modifier.width(Space.sm))
                 // A flow, not a row: the title keeps the full column width and the badge
                 // sits beside it only when it fits, otherwise it drops beneath. A row gave
@@ -242,15 +232,7 @@ private fun RoleCard(
                     verticalArrangement = Arrangement.spacedBy(Space.xxs),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            lineHeight = 24.sp,
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        color = tint.content,
-                    )
+                    RoleTitle(role)
                     // A labelled badge rather than a coloured dot. "Last used" is what the
                     // dot was trying to say, and saying it costs one word.
                     if (highlighted) LastUsedBadge()
@@ -264,6 +246,7 @@ private fun RoleCard(
                     lineHeight = 19.sp,
                 ),
                 color = tint.contentMuted,
+                modifier = Modifier.onShared(),
             )
         }
     }
@@ -284,6 +267,7 @@ private fun LastUsedBadge() {
         fontWeight = FontWeight.Bold,
         color = BmpTheme.tints.onJoy,
         modifier = Modifier
+            .onShared()
             .background(BmpTheme.tints.joy, RoundedCornerShape(BADGE_RADIUS))
             .padding(horizontal = Space.xs, vertical = Space.xxs),
     )

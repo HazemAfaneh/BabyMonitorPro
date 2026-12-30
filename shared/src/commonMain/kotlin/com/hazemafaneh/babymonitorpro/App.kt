@@ -1,5 +1,11 @@
 package com.hazemafaneh.babymonitorpro
 
+import com.hazemafaneh.babymonitorpro.ui.nav.darkToDark
+import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
+import com.hazemafaneh.babymonitorpro.ui.nav.MOVE_MILLIS
+import kotlinx.coroutines.delay
+import com.hazemafaneh.babymonitorpro.ui.nav.staysOnScreen
+import com.hazemafaneh.babymonitorpro.ui.layout.MIN_TWO_PANE_HEIGHT
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.background
@@ -81,9 +87,17 @@ fun App() {
             val backStack = rememberNavBackStack(screenState, Screen.Home)
             val watching = viewModel { WatchHolder() }
 
-            // Opened by an alert or by the device's standing job rather than by a tap. Nobody asked
-            // for a transition there, and in the first case somebody is waiting for the picture.
+            // Opened by an alert or by the device's standing job rather than by a tap, or the same
+            // screen in another layout. Nobody asked for a transition there, and in the first case
+            // somebody is waiting for the picture. Over as soon as the change is: the next one is
+            // a tap like any other, and what it moves has to be in place beforehand.
             var hurry by remember { mutableStateOf(false) }
+            LaunchedEffect(hurry) {
+                if (hurry) {
+                    delay(MOVE_MILLIS.toLong())
+                    hurry = false
+                }
+            }
             fun open(screen: Screen) {
                 hurry = false
                 backStack.open(screen)
@@ -109,13 +123,24 @@ fun App() {
             val fold = rememberFold()
             val roomForTwo = !isTelevision && !videoRendersBehindUi
             val listSplit = if (roomForTwo) listSplit(windowWidth(), windowHeight(), fold) else null
+            val settingsSplit =
+                if (isTelevision) null else settingsSplit(windowWidth(), windowHeight(), fold)
             val listUnderneath = backStack.getOrNull(backStack.lastIndex - 1) == Screen.Find
             val besideList = live != null && listUnderneath && listSplit != null && !fullScreen
             val panes = TwoPaneStrategy(
                 window = DpSize(windowWidth(), windowHeight()),
                 list = listSplit.takeIf { !fullScreen },
-                settings = if (isTelevision) null else settingsSplit(windowWidth(), windowHeight(), fold),
+                settings = settingsSplit,
             )
+
+            // Folded, unfolded, or the list put away.
+            val layout = Triple(listSplit == null, settingsSplit == null, fullScreen && live != null)
+            var lastLayout by remember { mutableStateOf(layout) }
+            if (layout != lastLayout) {
+                // Unless the picture went at the same time, which is somebody going back.
+                if (live != null || layout.third == lastLayout.third) hurry = true
+                lastLayout = layout
+            }
 
             // A picture on its own is black behind the clock whichever scheme is on.
             SystemBars(darkIcons = !night && (live == null || besideList))
@@ -163,7 +188,7 @@ fun App() {
                 if (startupHandled) return@LaunchedEffect
                 startupHandled = true
                 if (arrivedByLink) return@LaunchedEffect
-                hurry = true
+                hurry = settings.startupRole != StartupRole.ASK
                 when (settings.startupRole) {
                     StartupRole.ASK -> Unit
                     StartupRole.CAMERA -> backStack.open(Screen.Camera)
@@ -183,13 +208,21 @@ fun App() {
                             if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                         },
                         sceneStrategies = listOf(panes),
-                        transitionSpec = { screenChange(still) },
-                        popTransitionSpec = { screenChange(still) },
-                        predictivePopTransitionSpec = { screenChange(still) },
+                        transitionSpec = {
+                            // Out of the scanner, which is dark already.
+                            val scanned = live?.endpoint?.source == CameraEndpoint.Source.QR
+                            val cut = still || staysOnScreen()
+                            if (scanned && !cut) darkToDark() else screenChange(cut)
+                        },
+                        popTransitionSpec = { screenChange(still || staysOnScreen()) },
+                        predictivePopTransitionSpec = { screenChange(still || staysOnScreen()) },
                         entryProvider = entryProvider {
                             entry<Screen.Home> {
+                                // As it was on arrival. Picking a role changes it, and the badge would
+                                // hop to the other card just as that card starts to move.
+                                val lastRole = remember { settings.lastRole }
                                 HomeScreen(
-                                    lastRole = settings.lastRole,
+                                    lastRole = lastRole,
                                     night = night,
                                     onNightChanged = setNight,
                                     onPick = { role ->
@@ -221,6 +254,10 @@ fun App() {
                                     // Back to the camera screen, which now shows an idle camera and a
                                     // Start button — rather than all the way out to the role picker.
                                     onStop = { leave(Screen.CameraSettings) },
+                                    // Beside the camera screen the picture is already there, and
+                                    // a phone on its side has no height to hold it.
+                                    showPreview = settingsSplit == null && !isTelevision &&
+                                        windowHeight() >= MIN_TWO_PANE_HEIGHT,
                                 )
                             }
 
@@ -228,13 +265,22 @@ fun App() {
                                 FindCameraScreen(
                                     onConnect = { open(Screen.Live(it)) },
                                     onBack = { leave(Screen.Find) },
-                                    watching = live?.endpoint,
+                                    // Only while it is beside the picture. On its way out, on a phone, it should
+                                    // leave looking the way it did when it was tapped.
+                                    watching = live?.endpoint.takeIf { besideList },
                                 )
                             }
 
                             entry<Screen.Live>(metadata = Pane.PICTURE.metadata) { key ->
                                 // Kept after the session closes, because this screen is still on its way
                                 // out when that happens.
+                                // The same goes for how it was laid out: it leaves looking as it did.
+                                var beside by remember { mutableStateOf(besideList) }
+                                var listToShow by remember { mutableStateOf(false) }
+                                if (live?.endpoint?.id == key.endpoint.id) {
+                                    beside = besideList
+                                    listToShow = listUnderneath && listSplit != null
+                                }
                                 var shown by remember { mutableStateOf<WatchSession?>(null) }
                                 val current = watching.session
                                 if (current != null && current.endpoint.id == key.endpoint.id) shown = current
@@ -247,8 +293,8 @@ fun App() {
                                         night = night,
                                         onNightChanged = setNight,
                                         onBack = { leave(key) },
-                                        besideList = besideList,
-                                        onToggleFullScreen = if (listUnderneath && listSplit != null) {
+                                        besideList = beside,
+                                        onToggleFullScreen = if (listToShow) {
                                             { fullScreen = !fullScreen }
                                         } else {
                                             null
