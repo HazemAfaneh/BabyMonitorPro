@@ -10,6 +10,14 @@
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 
+	<!-- Keeps a parent hearing the nursery with the phone locked. iOS suspends the app the
+	     moment it leaves the screen otherwise, and the sockets and alerts go with it. It only
+	     holds while sound is actually playing (or, on the camera, being recorded). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+
 	<!-- Camera role: capture. Viewer role: scanning a pairing code. -->
 	<key>NSCameraUsageDescription</key>
 	<string>BabyMonitor Pro uses the camera to stream video to your other devices on this WiFi network, and to scan a camera's pairing code.</string>

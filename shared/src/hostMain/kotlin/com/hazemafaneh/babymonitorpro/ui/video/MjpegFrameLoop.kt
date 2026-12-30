@@ -7,9 +7,9 @@ import androidx.compose.runtime.remember
 import com.hazemafaneh.babymonitorpro.client.ViewerClient
 import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
 import com.hazemafaneh.babymonitorpro.core.nowMillis
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MjpegFrameLoop(
     endpoint: CameraEndpoint,
+    maxFps: Int?,
     onStatus: (VideoStatus) -> Unit,
     onError: (String?) -> Unit,
     onFrame: (Long) -> Unit,
@@ -39,6 +40,9 @@ internal fun MjpegFrameLoop(
 
     LaunchedEffect(client) {
         var attempt = 0
+        // Consecutive ones only. Counted over the whole night, a handful of blinks left every
+        // later one waiting out the longest delay.
+        var failures = 0
         while (true) {
             onStatus(if (attempt == 0) VideoStatus.CONNECTING else VideoStatus.RECONNECTING)
             val outcome = runCatching {
@@ -62,10 +66,11 @@ internal fun MjpegFrameLoop(
                             }
                         }
                     }
-                    client.streamFrames().collect { jpeg ->
+                    client.streamFrames(maxFps).collect { jpeg ->
                         received++
                         if (render(jpeg)) {
                             drawn++
+                            failures = 0
                             lastDrawnAt = nowMillis()
                             onStatus(VideoStatus.LIVE)
                             onError(null)
@@ -76,7 +81,11 @@ internal fun MjpegFrameLoop(
                 }
             }
             // Leaving the screen cancels this effect; that is not a connection failure.
-            outcome.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            //
+            // Asked of this coroutine rather than read off the exception: a socket torn down
+            // underneath a read can surface as a CancellationException too, and rethrowing
+            // that ended the loop — a picture that never came back, with no error to show.
+            ensureActive()
 
             if (outcome.isFailure) {
                 val cause = outcome.exceptionOrNull()
@@ -93,11 +102,15 @@ internal fun MjpegFrameLoop(
                 onError(cause?.message ?: cause?.toString() ?: "Unknown error")
             }
             attempt++
-            // A camera device gets carried around; reconnect quietly rather than
-            // dumping the parent back to the device list. Two seconds, because the
-            // reconnecting copy tells the parent that is the interval — a cadence the
-            // screen states out loud is one the loop has to keep.
-            delay(RECONNECT_DELAY_MILLIS)
+            failures++
+            // Backed off, rather than a flat two seconds every time.
+            //
+            // Most reconnects are a blink — a dropped frame boundary, a phone switching
+            // access point — and a fixed two-second wait turned every one of them into two
+            // seconds of stale picture. The first retry is now almost immediate, and only a
+            // camera that keeps refusing earns the longer waits, which is the case where
+            // hammering it helps nobody.
+            delay(reconnectDelay(failures))
         }
     }
 }
@@ -106,13 +119,20 @@ internal fun MjpegFrameLoop(
 actual val videoRendersBehindUi: Boolean = false
 
 internal class StalledStreamException : Exception(
-    "Connected, but the camera sent no video. Check the camera screen is still open.",
+    "Connected, but the nursery device sent no video. Check the camera screen is still open there.",
 )
 
 internal class UndecodableStreamException(received: Int) : Exception(
-    "Received $received frames from the camera but none could be decoded.",
+    "Received $received frames from the nursery device, but none could be decoded.",
 )
 
-private const val RECONNECT_DELAY_MILLIS = 2000L
+/** 250ms, 500, 1000, 2000, then a flat 3s ceiling. */
+private fun reconnectDelay(failures: Int): Long {
+    val backoff = FIRST_RECONNECT_MILLIS shl (failures - 1).coerceIn(0, 4)
+    return backoff.coerceAtMost(MAX_RECONNECT_MILLIS)
+}
+
+private const val FIRST_RECONNECT_MILLIS = 250L
+private const val MAX_RECONNECT_MILLIS = 3000L
 private const val STALL_CHECK_MILLIS = 1000L
 private const val STALL_TIMEOUT_MILLIS = 8000L

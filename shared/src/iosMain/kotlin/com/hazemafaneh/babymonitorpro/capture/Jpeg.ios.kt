@@ -15,7 +15,10 @@ import kotlinx.cinterop.value
 import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGBitmapContextCreateImage
 import platform.CoreGraphics.CGColorSpaceCreateDeviceRGB
+import platform.CoreGraphics.CGColorSpaceRelease
+import platform.CoreGraphics.CGContextRelease
 import platform.CoreGraphics.CGImageAlphaInfo
+import platform.CoreGraphics.CGImageRelease
 import platform.Foundation.NSData
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
@@ -44,22 +47,29 @@ actual fun encodeJpeg(argb: IntArray, width: Int, height: Int, quality: Int): By
     }
 
     return rgba.usePinned { pinned ->
+        // Released by hand: the image alone is a copy of every pixel in the frame.
+        val colorSpace = CGColorSpaceCreateDeviceRGB()
         val context = CGBitmapContextCreate(
             data = pinned.addressOf(0),
             width = width.convert(),
             height = height.convert(),
             bitsPerComponent = 8.convert(),
             bytesPerRow = (width * 4).convert(),
-            space = CGColorSpaceCreateDeviceRGB(),
+            space = colorSpace,
             bitmapInfo = CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value,
-        ) ?: return@usePinned null
+        )
+        CGColorSpaceRelease(colorSpace)
+        if (context == null) return@usePinned null
 
-        val cgImage = CGBitmapContextCreateImage(context) ?: return@usePinned null
+        val cgImage = CGBitmapContextCreateImage(context)
+        CGContextRelease(context)
+        if (cgImage == null) return@usePinned null
         val data = UIImageJPEGRepresentation(
             UIImage.imageWithCGImage(cgImage),
             (quality.coerceIn(1, 100) / 100.0),
-        ) ?: return@usePinned null
-        data.toByteArray()
+        )
+        CGImageRelease(cgImage)
+        data?.toByteArray()
     }
 }
 

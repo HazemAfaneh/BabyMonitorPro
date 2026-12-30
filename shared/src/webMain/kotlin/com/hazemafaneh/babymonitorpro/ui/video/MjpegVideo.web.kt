@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.hazemafaneh.babymonitorpro.core.Bmp
 import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
 import com.hazemafaneh.babymonitorpro.core.nowMillis
+import kotlinx.coroutines.delay
 
 // Minimal hand-written DOM externals — the app needs four properties, not a wrapper
 // dependency, and these declarations compile for both js and wasmJs.
@@ -33,6 +34,7 @@ private external interface DomStyle {
 
 private external interface DomImage {
     var src: String
+    val naturalWidth: Int
     val style: DomStyle
     fun remove()
 }
@@ -58,6 +60,7 @@ private external val document: DomDocument
 actual fun MjpegVideo(
     endpoint: CameraEndpoint,
     modifier: Modifier,
+    maxFps: Int?,
     onStatus: (VideoStatus) -> Unit,
     onFrame: (Long) -> Unit,
     onError: (String?) -> Unit,
@@ -72,7 +75,14 @@ actual fun MjpegVideo(
     var width by remember { mutableStateOf(0f) }
     var height by remember { mutableStateOf(0f) }
 
-    val url = remember(endpoint.id) { "${endpoint.baseUrl}${Bmp.PATH_STREAM}" }
+    // The browser decodes the multipart stream itself, so the rate can only be asked for —
+    // which is exactly what the query parameter is for.
+    val url = remember(endpoint.id, maxFps) {
+        buildString {
+            append(endpoint.baseUrl).append(Bmp.PATH_STREAM)
+            if (maxFps != null) append('?').append(Bmp.QUERY_FPS).append('=').append(maxFps)
+        }
+    }
 
     val element = remember(url) {
         document.createElement("img").also { image ->
@@ -91,7 +101,22 @@ actual fun MjpegVideo(
     DisposableEffect(element) {
         document.body.appendChild(element)
         onStatus(VideoStatus.CONNECTING)
-        onDispose { element.remove() }
+        onDispose {
+            // Removing the element does not close its connection: the browser goes on pulling
+            // the stream, at full rate, for a picture nobody can see.
+            element.src = ""
+            element.remove()
+        }
+    }
+
+    // Live once the browser has a picture, not once the element has a size. Reported on
+    // layout, an address with no camera behind it said "Live" over a black rectangle.
+    LaunchedEffect(element) {
+        while (element.naturalWidth == 0) delay(FIRST_FRAME_CHECK_MILLIS)
+        onStatus(VideoStatus.LIVE)
+        // The browser owns any transport error, so there is never a message to hand up.
+        onError(null)
+        onFrame(nowMillis())
     }
 
     LaunchedEffect(element, left, top, width, height) {
@@ -99,13 +124,6 @@ actual fun MjpegVideo(
         element.style.top = "${top / density.density}px"
         element.style.width = "${width / density.density}px"
         element.style.height = "${height / density.density}px"
-        if (width > 0f && height > 0f) {
-            onStatus(VideoStatus.LIVE)
-            // The <img> decodes on its own; the browser owns any transport error, so there
-            // is never a message to hand up here.
-            onError(null)
-            onFrame(nowMillis())
-        }
     }
 
     Box(
@@ -120,6 +138,8 @@ actual fun MjpegVideo(
 }
 
 /** Web never decodes frames itself — see [MjpegVideo]. */
-actual fun decodeJpegFrame(bytes: ByteArray): ImageBitmap? = null
+actual fun decodeJpegFrame(bytes: ByteArray, maxWidth: Int): ImageBitmap? = null
 
 actual val videoRendersBehindUi: Boolean = true
+
+private const val FIRST_FRAME_CHECK_MILLIS = 250L

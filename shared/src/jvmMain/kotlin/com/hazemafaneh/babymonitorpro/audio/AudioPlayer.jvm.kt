@@ -36,8 +36,10 @@ private class JvmAudioPlayer(private val config: AudioConfig) : AudioPlayer {
 
     override fun stop() {
         runCatching {
-            line?.drain()
             line?.stop()
+            // Discarded, not drained: draining plays out the backlog on the caller's thread,
+            // which is the UI's, and after Stop nobody wants to hear it.
+            line?.flush()
             line?.close()
         }
         line = null

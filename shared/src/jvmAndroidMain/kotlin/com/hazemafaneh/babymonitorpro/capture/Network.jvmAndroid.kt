@@ -17,7 +17,9 @@ import java.net.NetworkInterface
 actual fun localIpv4Addresses(): List<String> = runCatching {
     NetworkInterface.getNetworkInterfaces()
         .asSequence()
-        .filter { it.isUp && !it.isLoopback }
+        // Point-to-point means a VPN tunnel. Its address can look private, but the network
+        // behind it is somewhere else: never printed on the pairing card, never searched.
+        .filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
         .flatMap { networkInterface ->
             networkInterface.inetAddresses.asSequence()
                 .filterIsInstance<Inet4Address>()

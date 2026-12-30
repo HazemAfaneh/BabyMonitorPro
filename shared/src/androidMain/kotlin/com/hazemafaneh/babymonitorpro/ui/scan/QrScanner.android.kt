@@ -46,9 +46,13 @@ actual fun QrScanner(
         val provider = suspendCancellableCoroutine { continuation ->
             val future = ProcessCameraProvider.getInstance(context)
             future.addListener(
-                { continuation.resume(future.get()) },
+                { continuation.resume(runCatching { future.get() }.getOrNull()) },
                 ContextCompat.getMainExecutor(context),
             )
+        }
+        if (provider == null) {
+            currentOnUnavailable()
+            return@LaunchedEffect
         }
 
         val preview = Preview.Builder().build().apply {

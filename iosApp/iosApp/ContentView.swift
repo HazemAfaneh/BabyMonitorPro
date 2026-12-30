@@ -14,5 +14,10 @@ struct ContentView: View {
     var body: some View {
         ComposeView()
             .ignoresSafeArea()
+            // A pairing link opened from the Camera app, Messages or Safari. The scheme was
+            // registered, but nothing read the link, so the app opened and did nothing.
+            .onOpenURL { url in
+                MainViewControllerKt.openLink(url: url.absoluteString)
+            }
     }
 }

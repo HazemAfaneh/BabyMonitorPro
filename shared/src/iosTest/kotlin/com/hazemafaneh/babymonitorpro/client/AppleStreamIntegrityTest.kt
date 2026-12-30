@@ -43,7 +43,6 @@ class AppleStreamIntegrityTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val frames = MutableSharedFlow<ByteArray>(replay = 1, extraBufferCapacity = 1)
         val server = BroadcastServer(
-            scope = scope,
             frames = frames.asSharedFlow(),
             audio = MutableSharedFlow<ByteArray>().asSharedFlow(),
             outbound = MutableSharedFlow<ControlMessage>().asSharedFlow(),

@@ -8,3 +8,4 @@ expect fun encodeJpeg(argb: IntArray, width: Int, height: Int, quality: Int): By
 
 /** LAN addresses this device can be reached on. Never returns routable addresses. */
 expect fun localIpv4Addresses(): List<String>
+

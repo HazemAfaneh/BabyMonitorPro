@@ -54,7 +54,7 @@ class ViewerClient(
      * closes it. Web viewers use an `<img>` element instead — a browser decodes
      * `multipart/x-mixed-replace` natively and far more cheaply.
      */
-    fun streamFrames(): Flow<ByteArray> = channelFlow {
+    fun streamFrames(maxFps: Int? = null): Flow<ByteArray> = channelFlow {
         // channelFlow, not flow: `execute` runs its block in the engine's own context, and
         // on Darwin that is a different dispatcher from the collector's. A bare flow{} then
         // fails every single read with "Flow invariant is violated", which the viewer's
@@ -64,7 +64,13 @@ class ViewerClient(
         // UPGRADE PATH: a WebRTC PeerConnection would be established here, replacing the
         // multipart read loop; everything downstream still just sees decoded frames.
         val parser = MjpegParser(Bmp.MJPEG_BOUNDARY)
-        client.prepareGet("${endpoint.baseUrl}${Bmp.PATH_STREAM}").execute { response ->
+        // The camera drops frames for us rather than us throwing them away after they have
+        // already crossed the network, which is the entire point when the WiFi is weak.
+        val url = buildString {
+            append(endpoint.baseUrl).append(Bmp.PATH_STREAM)
+            if (maxFps != null) append('?').append(Bmp.QUERY_FPS).append('=').append(maxFps)
+        }
+        client.prepareGet(url).execute { response ->
             // Without this the viewer sits on an error body forever: no boundary ever
             // arrives, so the parser yields no frames and the screen stays black with no
             // explanation.
@@ -93,6 +99,11 @@ class ViewerClient(
             }
         }
     }
+        // Half a second, then the oldest goes. The speaker drains at exactly the rate the
+        // microphone fills, so audio queued by one network hiccup is never caught up on: the
+        // default buffer let a single stall leave the sound six seconds behind the picture
+        // for the rest of the night.
+        .buffer(capacity = AUDIO_BACKLOG_CHUNKS, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
      * Opens `/control` and pumps both directions: messages from the camera are emitted,
@@ -128,7 +139,13 @@ class ViewerClient(
     }
 
     private companion object {
-        const val READ_BUFFER = 16 * 1024
+        /**
+         * Sized to take a whole 720p frame in one or two reads. At 16 KB a typical frame
+         * arrived in seven pieces, and each piece was another pass through the parser.
+         */
+        const val READ_BUFFER = 128 * 1024
+
+        const val AUDIO_BACKLOG_CHUNKS = 5
     }
 }
 
