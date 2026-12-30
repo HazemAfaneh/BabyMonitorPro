@@ -258,6 +258,7 @@ class KtorBroadcaster : Broadcaster {
                         ignoreMotionBriefly()
                     }
                     lastFrameAt = nowMillis()
+                    if (!_state.value.videoActive) _state.update { it.copy(videoActive = true) }
                     frameFlow.emit(jpeg)
                     inspectForMotion(jpeg)
                 }
@@ -325,6 +326,9 @@ class KtorBroadcaster : Broadcaster {
                 if (nowMillis() - lastFrameAt >= CAPTURE_STALL_MILLIS) {
                     videoJob?.cancelAndJoin()
                     guarded("camera") { camera?.stop() }
+                    // The replayed frame goes too. Every viewer that reconnected was handed it,
+                    // drew it and said "Live" over a picture minutes old.
+                    dropLastFrame()
                     camera = null
                     // Marked before the restart, so a camera that takes a moment to open is
                     // not immediately declared stalled again.
@@ -406,6 +410,13 @@ class KtorBroadcaster : Broadcaster {
      * Everything [stop] does except resetting the state, so the port-conflict path can tear
      * the pipeline down and then publish a fault instead of a blank slate.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun dropLastFrame() {
+        frameFlow.resetReplayCache()
+        _motionLevel.value = 0f
+        _state.update { it.copy(videoActive = false) }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun teardown(keepPlatformSession: Boolean = false) {
         // A meter left holding the last level a stopped microphone heard is a meter that
