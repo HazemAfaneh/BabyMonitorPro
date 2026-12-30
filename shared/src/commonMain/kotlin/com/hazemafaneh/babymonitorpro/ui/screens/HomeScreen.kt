@@ -1,5 +1,11 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,7 +91,13 @@ fun HomeScreen(
     ) {
         Row(
             Modifier
-                .safeDrawingPadding()
+                // Not the bottom: that is the navigation bar's height, and taken here it opened
+                // a gap that size between the tabs and the screen under them.
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                    ),
+                )
                 .padding(horizontal = window.gutter())
                 .padding(top = tvOverscan() + Space.sm, bottom = Space.xs)
                 .fillMaxWidth(),
@@ -114,7 +126,12 @@ fun HomeScreen(
             }
         }
 
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .safeDrawingPadding(),
+        ) {
             when (tab) {
                 HomeTab.MONITOR -> RolePickerScreen(lastRole = lastRole, onPick = onPick)
                 HomeTab.SETTINGS -> SettingsScreen(

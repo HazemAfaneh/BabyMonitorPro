@@ -211,6 +211,7 @@ fun RemoteCameraControls(
                     },
                 )
 
+                Spacer(Modifier.height(Space.md))
                 PanelLabel("Sound alerts · above ${sound.toInt()}%")
                 PanelHint("Loudness only — it does not tell crying from a passing lorry.")
                 // The camera's reading first; this viewer's own audio only as a fallback for

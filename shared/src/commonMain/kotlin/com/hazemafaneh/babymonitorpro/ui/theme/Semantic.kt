@@ -39,7 +39,7 @@ val LocalBmpSemantic = staticCompositionLocalOf {
     BmpSemantic(
         statusLive = Color(0xFFF2A63B),
         statusDegraded = Color(0xFF3B4CC0),
-        statusWaiting = Color(0xFF8A7A66),
+        statusWaiting = Color(0xFF756651),
         statusFault = Color(0xFFD4384F),
         privacy = Color(0xFF1F8A5F),
     )

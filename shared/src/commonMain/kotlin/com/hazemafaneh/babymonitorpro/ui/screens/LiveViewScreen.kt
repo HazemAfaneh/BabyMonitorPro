@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
@@ -156,7 +158,7 @@ import kotlin.time.Duration.Companion.seconds
  * the screen is reused: a second alert tapped for the camera already showing changes nothing
  * else, and would otherwise land on whatever the sound happened to be.
  */
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalComposeUiApi::class)
 @Composable
 fun LiveViewScreen(
     endpoint: CameraEndpoint,
@@ -431,6 +433,14 @@ fun LiveViewScreen(
                 }
                 controlUp = false
                 latencyMillis = null
+                // Readings of a room nobody is measuring any more. "Movement 0%" from a camera
+                // that is gone reads as a quiet baby.
+                cameraStatus = cameraStatus?.copy(
+                    batteryPercent = -1,
+                    temperatureC = -1f,
+                    soundLevel = -1f,
+                    motionLevel = -1f,
+                )
                 delay(RECONNECT_DELAY_MILLIS)
             }
         } finally {
@@ -625,6 +635,10 @@ fun LiveViewScreen(
     // is a full-screen Row with a black background — so it was painted straight over the
     // panel, every time. The panel was being composed, laid out and given focus; it was
     // simply underneath. Tapping Camera looked like it did nothing at all.
+    // Back closes the panel first. It used to leave the live view altogether, taking the
+    // picture and the sound with it.
+    BackHandler(enabled = showCameraControls && !inPopup) { showCameraControls = false }
+
     Box(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize().background(Color.Black)) {
         LivePane(
@@ -862,8 +876,10 @@ private fun LivePane(
             }
                 // A dead feed at full brightness reads as live. Holding the last frame back
                 // keeps it as context without claiming it is current — and it is a fade,
-                // not a blink, per the dark-room rule.
-                .alpha(if (status == VideoStatus.RECONNECTING) STALE_FRAME_ALPHA else 1f)
+                // not a blink, per the dark-room rule. Every state but live, and a camera that
+                // has stopped above all: that one left last night's sleeping baby on screen
+                // at full brightness.
+                .alpha(if (status == VideoStatus.LIVE) 1f else STALE_FRAME_ALPHA)
                 .onSizeChanged { onViewport(it) }
                 .graphicsLayer {
                     scaleX = zoom
@@ -903,13 +919,21 @@ private fun LivePane(
         // black rectangle the parent has to interpret.
         val empty = emptyPictureText(status, endpoint)
         if (empty != null) {
-            Text(
-                text = empty,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+            // On a card, because there may be an old frame behind it: straight onto the
+            // picture, grey text over a grey wall could not be read.
+            Surface(
                 modifier = Modifier.align(Alignment.Center).padding(horizontal = Space.xl),
-            )
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Text(
+                    text = empty,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = Space.md, vertical = Space.sm),
+                )
+            }
         }
 
         AnimatedVisibility(

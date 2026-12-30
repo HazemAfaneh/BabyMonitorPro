@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -85,7 +84,7 @@ fun RolePickerScreen(
                 IconPlate(
                     icon = BmpIcons.Crib,
                     fill = tints.joy,
-                    contentColor = MARK_CONTENT,
+                    contentColor = BmpTheme.tints.onJoy,
                     size = PlateSize.large,
                 )
                 Spacer(Modifier.width(Space.sm))
@@ -257,15 +256,12 @@ private fun LastUsedBadge() {
         text = "LAST USED",
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
         fontWeight = FontWeight.Bold,
-        color = MARK_CONTENT,
+        color = BmpTheme.tints.onJoy,
         modifier = Modifier
             .background(BmpTheme.tints.joy, RoundedCornerShape(BADGE_RADIUS))
             .padding(horizontal = Space.xs, vertical = Space.xxs),
     )
 }
-
-/** Dark enough to read on the joy accent, warm enough not to look like ink on it. */
-private val MARK_CONTENT = Color(0xFF5A4415)
 
 /** Sized to fit "BabyMonitor Pro" on one line beside the mark on the narrowest phone. */
 private val TITLE_TEXT = 24.sp
