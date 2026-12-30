@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.layout
 
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalDensity
@@ -41,10 +43,17 @@ fun rememberWindowClass(): WindowClass {
     }
 }
 
+/**
+ * The room a screen has when it shares the window with another, or null when it does not. Every
+ * measurement below goes through it, so a screen in a pane lays itself out for the pane.
+ */
+val LocalPaneSize = compositionLocalOf<DpSize?> { null }
+
 /** Window width in dp. Zero before the first measure, which reads as COMPACT — the safe default. */
 @Composable
 @ReadOnlyComposable
 fun windowWidth(): Dp {
+    LocalPaneSize.current?.let { return it.width }
     val density = LocalDensity.current
     return with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
 }
@@ -52,6 +61,7 @@ fun windowWidth(): Dp {
 @Composable
 @ReadOnlyComposable
 fun windowHeight(): Dp {
+    LocalPaneSize.current?.let { return it.height }
     val density = LocalDensity.current
     return with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
 }
@@ -93,5 +103,5 @@ private val MEDIUM_GUTTER = 28.dp
 /** 5% of a 960dp television window — the allowance every TV design guide asks for. */
 private val TV_OVERSCAN = 48.dp
 
-private val MEDIUM_BREAKPOINT = 600.dp
-private val EXPANDED_BREAKPOINT = 840.dp
+internal val MEDIUM_BREAKPOINT = 600.dp
+internal val EXPANDED_BREAKPOINT = 840.dp

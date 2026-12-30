@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.layout.rememberWindowClass
+import com.hazemafaneh.babymonitorpro.ui.layout.gutter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +30,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.hazemafaneh.babymonitorpro.core.appVersion
 import com.hazemafaneh.babymonitorpro.ui.components.CARD_BORDER
+import com.hazemafaneh.babymonitorpro.ui.components.AppMark
 import com.hazemafaneh.babymonitorpro.ui.components.IconPlate
 import com.hazemafaneh.babymonitorpro.ui.components.PlateSize
 import com.hazemafaneh.babymonitorpro.ui.icons.BmpIcons
@@ -58,19 +61,14 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             .verticalScroll(rememberScrollState())
             // The same wide inset the Monitor tab uses: this is a column of cards with
             // nothing beside them, and it reads better narrow than full-bleed.
-            .padding(horizontal = Space.xl),
+            .padding(horizontal = rememberWindowClass().gutter()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = CONTENT_MAX_WIDTH)) {
             Spacer(Modifier.height(Space.md))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconPlate(
-                    icon = BmpIcons.Crib,
-                    fill = tints.joy,
-                    contentColor = BmpTheme.tints.onJoy,
-                    size = PlateSize.large,
-                )
+                AppMark()
                 Spacer(Modifier.width(Space.sm))
                 Column {
                     Text(
@@ -166,15 +164,6 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 }
             }
 
-            Spacer(Modifier.height(Space.sm))
-
-            AboutCard(title = "Credits") {
-                AboutParagraph(
-                    "The cot mark is from Google's Material Symbols, used under the Apache " +
-                        "License 2.0. Every other icon in the app was drawn for it.",
-                )
-            }
-
             Spacer(Modifier.height(Space.xl))
         }
     }
@@ -224,7 +213,7 @@ private fun AboutParagraph(text: String) {
 private fun Credit(name: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconPlate(
-            icon = BmpIcons.Crib,
+            icon = BmpIcons.Baby,
             fill = BmpTheme.tints.lemon.fill,
             contentColor = BmpTheme.tints.lemon.glyph,
             size = PlateSize.small,

@@ -2,8 +2,10 @@ package com.hazemafaneh.babymonitorpro.discovery
 
 import com.hazemafaneh.babymonitorpro.core.Bmp
 import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
+import com.hazemafaneh.babymonitorpro.core.isLinkLocalIpv4
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
+import kotlinx.cinterop.readBytes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -110,8 +112,10 @@ private class IosBrowser : CameraBrowser {
         }
 
         override fun netServiceDidResolveAddress(sender: NSNetService) {
-            // A Bonjour ".local" name, which iOS resolves for us on the HTTP request.
-            val host = sender.hostName?.trimEnd('.') ?: return
+            // The address, as the other platforms report it. By its ".local" name the same
+            // camera was a second row beside the one the address sweep finds, and this device
+            // could not recognise itself. The name still works when there is no address.
+            val host = sender.lanAddress() ?: sender.hostName?.trimEnd('.') ?: return
             val txt = sender.TXTRecordData()?.let { NSNetService.dictionaryFromTXTRecordData(it) }
 
             val endpoint = CameraEndpoint(
@@ -156,3 +160,12 @@ private fun Map<Any?, *>?.stringFor(key: String): String? {
     val data = this?.get(key) as? NSData ?: return null
     return NSString.create(data = data, encoding = NSUTF8StringEncoding) as String?
 }
+
+@OptIn(ExperimentalForeignApi::class)
+private fun NSNetService.lanAddress(): String? = addresses.orEmpty()
+    .mapNotNull { data ->
+        val address = data as? NSData ?: return@mapNotNull null
+        val bytes = address.bytes ?: return@mapNotNull null
+        Lan.ipv4Of(bytes.readBytes(address.length.toInt()))
+    }
+    .firstOrNull { Lan.isLanAddress(it) && !isLinkLocalIpv4(it) }

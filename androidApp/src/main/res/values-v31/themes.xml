@@ -5,7 +5,7 @@
 
       A television needs this more than a phone does: the app takes a moment to come up, and a
       TV launcher shows a blank frame in the meantime, which on a 55" screen reads as the box
-      having failed. The system draws the same cot on the same yellow, so the gap between
+      having failed. The system draws the same baby on the same blue, so the gap between
       pressing the button and seeing the app is the app's own colour rather than black.
     -->
     <style name="Theme.BabyMonitorPro" parent="@android:style/Theme.Material.NoActionBar">

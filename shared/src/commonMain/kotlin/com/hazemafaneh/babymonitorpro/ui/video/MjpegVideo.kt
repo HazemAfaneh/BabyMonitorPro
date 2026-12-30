@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro.ui.video
 
+import com.hazemafaneh.babymonitorpro.watch.VideoFeed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -25,6 +26,9 @@ enum class VideoStatus { CONNECTING, LIVE, RECONNECTING, NO_PICTURE, FAILED }
 @Composable
 expect fun MjpegVideo(
     endpoint: CameraEndpoint,
+    /** Where native targets get their frames. It also reports their status, so [onStatus] and
+     * [onError] are the browser's. */
+    feed: VideoFeed,
     modifier: Modifier,
     /**
      * The most frames per second to ask the camera for, or null for everything it has.

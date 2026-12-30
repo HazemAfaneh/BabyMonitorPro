@@ -1,5 +1,23 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.nav.MOVE_MILLIS
+import com.hazemafaneh.babymonitorpro.ui.nav.LocalRoomChange
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
+import com.hazemafaneh.babymonitorpro.ui.nav.movesWithRoom
+import com.hazemafaneh.babymonitorpro.ui.nav.rises
+import com.hazemafaneh.babymonitorpro.ui.components.RoleHeader
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.ui.nav.Shared
+import com.hazemafaneh.babymonitorpro.core.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,7 +85,6 @@ import com.hazemafaneh.babymonitorpro.ui.components.PermissionNotice
 import com.hazemafaneh.babymonitorpro.ui.rememberCapturePermissions
 import com.hazemafaneh.babymonitorpro.ui.components.MoonButton
 import com.hazemafaneh.babymonitorpro.ui.components.OverlayPill
-import com.hazemafaneh.babymonitorpro.ui.components.MonoValue
 import com.hazemafaneh.babymonitorpro.ui.components.PrivacyLine
 import com.hazemafaneh.babymonitorpro.ui.components.QrCode
 import com.hazemafaneh.babymonitorpro.ui.components.SectionCard
@@ -226,66 +244,28 @@ fun CameraScreen(
             modifier = Modifier.padding(horizontal = window.gutter()),
         )
 
-        if (window == WindowClass.EXPANDED) {
-            // Landscape is where the split earns its keep: the two jobs become two columns
-            // and neither scrolls.
-            //
-            // Not two equal halves. The picture is the job the parent is actually doing —
-            // is this thing pointed at the right place and working — and the pairing rail is
-            // a fixed amount of text and one code. Splitting the width evenly gave a 12"
-            // tablet a pairing card wider than a phone screen with an address floating in
-            // the middle of it, and shrank the preview to make room for the emptiness.
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = window.gutter())
-                    .padding(bottom = window.gutter()),
-                horizontalArrangement = Arrangement.spacedBy(Space.xl),
-            ) {
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    PreviewBlock(
-                        broadcaster?.frames,
-                        state,
-                        broadcaster != null,
-                        permissions.resolved,
-                        permissions.cameraGranted,
-                        window,
-                        // Takes the height the column has rather than a fraction of the
-                        // window: in landscape, the fraction left the bottom half of the
-                        // column empty and the picture smaller than the card beside it.
-                        modifier = Modifier.weight(1f),
-                    )
-                    CapturePermissionNotice(permissions)
-                    AdvisoryBlock(broadcaster != null, permissions.resolved, permissions.cameraGranted, state)
-                }
-                Column(Modifier.width(RAIL_WIDTH).fillMaxHeight()) {
-                    Spacer(Modifier.height(Space.md))
-                    PortConflictBanner(state, broadcaster)
-                    PairCard(state, window)
-                    Spacer(Modifier.height(Space.sm))
-                    PrivacyLine(state.primaryAddress)
-                    // Pinned to the bottom of the rail rather than left under the card. It
-                    // is the one destructive control on the screen, and putting distance
-                    // between it and the things a parent taps while pairing is the point.
-                    Spacer(Modifier.weight(1f))
-                    BroadcastToggleButton(
-                        running = state.running,
-                        onStart = start,
-                        onStop = { broadcaster?.requestStop() },
-                    )
-                }
-            }
-        } else {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = window.gutter()),
-            ) {
-                PreviewBlock(broadcaster?.frames, state, broadcaster != null, permissions.resolved, permissions.cameraGranted, window)
+        // Landscape is where the split earns its keep: the two jobs become two columns.
+        val wide = window == WindowClass.EXPANDED
+        CameraBody(
+            wide = wide,
+            gutter = window.gutter(),
+            picture = {
+                PreviewBlock(
+                    broadcaster?.frames,
+                    state,
+                    broadcaster != null,
+                    permissions.resolved,
+                    permissions.cameraGranted,
+                    window,
+                    // Takes the height the column has rather than a fraction of the
+                    // window: in landscape, the fraction left the bottom half of the
+                    // column empty and the picture smaller than the card beside it.
+                    modifier = if (wide) Modifier.weight(1f) else Modifier,
+                )
                 CapturePermissionNotice(permissions)
                 AdvisoryBlock(broadcaster != null, permissions.resolved, permissions.cameraGranted, state)
-                Spacer(Modifier.height(Space.sm))
+            },
+            pairing = {
                 PortConflictBanner(state, broadcaster)
                 PairCard(state, window)
                 Spacer(Modifier.height(Space.sm))
@@ -294,13 +274,94 @@ fun CameraScreen(
                 // paragraph — and it sits with the pairing card because that is the moment
                 // they are deciding whether to trust it.
                 PrivacyLine(state.primaryAddress)
-                Spacer(Modifier.height(Space.sm))
+            },
+            toggle = {
                 BroadcastToggleButton(
                     running = state.running,
                     onStart = start,
                     onStop = { broadcaster?.requestStop() },
                 )
-                Spacer(Modifier.height(Space.xl))
+            },
+        )
+    }
+}
+
+/**
+ * The picture, how to reach it, and the button, one under another or in two columns.
+ *
+ * One layout that does both, not one of each. Settings opening beside this screen takes it from
+ * two columns to one, and with a layout of each kind that was a new picture: black until its first
+ * frame, and somewhere else from one moment to the next.
+ *
+ * The columns are not two equal halves. The picture is the job the parent is actually doing —
+ * is this thing pointed at the right place and working — and the pairing rail is a fixed amount
+ * of text and one code. Splitting the width evenly gave a 12" tablet a pairing card wider than a
+ * phone screen with an address floating in the middle of it, and shrank the preview to make room
+ * for the emptiness.
+ */
+@Composable
+private fun CameraBody(
+    wide: Boolean,
+    gutter: Dp,
+    picture: @Composable ColumnScope.() -> Unit,
+    pairing: @Composable ColumnScope.() -> Unit,
+    toggle: @Composable () -> Unit,
+) {
+    // The card and the button cross the picture on their way, so they go faint while they do.
+    val moving = LocalRoomChange.current != null
+    val strength = remember { Animatable(1f) }
+    var wasWide by remember { mutableStateOf(wide) }
+    LaunchedEffect(wide) {
+        if (wasWide == wide) return@LaunchedEffect
+        wasWide = wide
+        if (moving) strength.animateTo(0f, tween(MOVE_MILLIS / 5))
+        strength.animateTo(1f, tween(MOVE_MILLIS * 4 / 5, easing = LinearEasing))
+    }
+    val crossing = Modifier.movesWithRoom().graphicsLayer { alpha = strength.value }
+
+    BoxWithConstraints(Modifier.fillMaxSize().rises()) {
+        val viewport = maxHeight
+        Layout(
+            contents = listOf(
+                { Column(content = picture) },
+                { Column(crossing, content = pairing) },
+                { Box(crossing, propagateMinConstraints = true) { toggle() } },
+            ),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        ) { (pictures, pairings, toggles), constraints ->
+            val width = constraints.maxWidth
+            val edge = gutter.roundToPx()
+            val gap = Space.sm.roundToPx()
+            if (wide) {
+                val rail = Constraints.fixedWidth(RAIL_WIDTH.roundToPx())
+                val card = pairings.first().measure(rail)
+                val button = toggles.first().measure(rail)
+                val top = Space.md.roundToPx()
+                val height = maxOf(viewport.roundToPx(), top + card.height + gap + button.height + edge)
+                val left = (width - edge * 2 - Space.xl.roundToPx() - rail.maxWidth).coerceAtLeast(0)
+                val image = pictures.first().measure(Constraints.fixed(left, (height - edge).coerceAtLeast(0)))
+                layout(width, height) {
+                    image.place(edge, 0)
+                    card.place(width - edge - card.width, top)
+                    // At the bottom of the rail rather than under the card. It is the one
+                    // destructive control on the screen, and putting distance between it and
+                    // the things a parent taps while pairing is the point.
+                    button.place(width - edge - button.width, height - edge - button.height)
+                }
+            } else {
+                val column = Constraints.fixedWidth((width - edge * 2).coerceAtLeast(0))
+                val image = pictures.first().measure(column)
+                val card = pairings.first().measure(column)
+                val button = toggles.first().measure(column)
+                val cardTop = image.height + gap
+                val buttonTop = cardTop + card.height + gap
+                val height = buttonTop + button.height + Space.xl.roundToPx()
+                // Fills the screen when it is shorter, or it would be centred on it.
+                layout(width, maxOf(height, constraints.minHeight)) {
+                    image.place(edge, 0)
+                    card.place(edge, cardTop)
+                    button.place(edge, buttonTop)
+                }
             }
         }
     }
@@ -315,52 +376,49 @@ private fun CameraHeader(
     onNightChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(top = Space.xxs, bottom = Space.sm)
-            .heightIn(min = Touch.min),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // The teddy is this camera's identity — the same mark the discovered row and
-        // the live-view bar carry, so a parent recognises the device before reading it.
-        IconPlate(
-            icon = BmpIcons.Crib,
-            fill = BmpTheme.tints.lemon.fill,
-            contentColor = BmpTheme.tints.lemon.glyph,
-            size = PlateSize.small,
-        )
-        Spacer(Modifier.width(Space.xs))
-        Text(
-            text = deviceName,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = HEADER_NAME,
-                lineHeight = HEADER_NAME_LINE,
-            ),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(
-            onClick = onAction,
-            // Blueberry, not marigold. Marigold means live and healthy; a header action is
-            // neither, and the default TextButton reaches for `primary` on its own.
-            colors = ButtonDefaults.textButtonColors(
-                contentColor = MaterialTheme.colorScheme.secondary,
-            ),
+    Column(modifier.padding(top = Space.xs, bottom = Space.xs)) {
+        RoleHeader(Role.CAMERA) {
+            TextButton(
+                onClick = onAction,
+                // Blueberry, not marigold. Marigold means live and healthy; a header action is
+                // neither, and the default TextButton reaches for `primary` on its own.
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.secondary,
+                ),
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = ACTION_TEXT),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            // Beside the existing action rather than buried in Settings: the room goes dark
+            // while the parent is standing in it, which is the moment they need this, and it is
+            // not the moment to go looking for a settings screen.
+            MoonButton(night = night, onNightChanged = onNightChanged)
+        }
+        // This camera's identity — the same mark the discovered row and the live-view bar carry,
+        // so a parent recognises the device before reading it.
+        Row(
+            Modifier.rises().padding(top = Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconPlate(
+                icon = BmpIcons.Baby,
+                fill = BmpTheme.tints.lemon.fill,
+                contentColor = BmpTheme.tints.lemon.glyph,
+                size = PlateSize.small,
+            )
+            Spacer(Modifier.width(Space.xs))
             Text(
-                text = actionLabel,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = ACTION_TEXT),
+                text = deviceName,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = NAME_TEXT),
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        // Beside the existing action rather than buried in Settings: the room goes dark
-        // while the parent is standing in it, which is the moment they need this, and it is
-        // not the moment to go looking for a settings screen.
-        MoonButton(night = night, onNightChanged = onNightChanged)
     }
 }
 
@@ -376,7 +434,8 @@ private fun PreviewBlock(
     modifier: Modifier = Modifier,
 ) {
     // 16:9 until the first frame proves otherwise — it is what the capture preset asks for.
-    var aspect by remember { mutableStateOf(DEFAULT_PREVIEW_ASPECT) }
+    // Saved, so coming back from Settings lands on the shape it left.
+    var aspect by rememberSaveable { mutableStateOf(DEFAULT_PREVIEW_ASPECT) }
     // A running server is not a running picture. Until a frame has actually been decoded the
     // chip says "Starting" rather than "Broadcasting", because amber here means the parent
     // stops checking — and this is precisely the window where there is nothing to see.
@@ -403,14 +462,17 @@ private fun PreviewBlock(
 
     Spacer(Modifier.height(Space.md))
 
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    // Level with the card beside it, when there is one.
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Box(
             Modifier
+                .movesWithRoom()
                 .heightIn(max = if (window == WindowClass.EXPANDED) Dp.Infinity else maxHeight)
                 // Deliberately no fillMaxWidth: that would fix the width and leave
                 // aspectRatio no room to shrink it for a portrait frame, which is the case
                 // this exists to handle. A phone held upright streams upright, uncropped.
                 .aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
+                .shared(Shared.Preview)
                 .clip(MaterialTheme.shapes.large)
                 .border(CARD_BORDER, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
                 // The only dark surface on a day screen, and deliberately so: a nursery at
@@ -461,7 +523,12 @@ private fun PreviewBlock(
             // On the picture rather than in a card: whether this thing is actually
             // broadcasting is the one question the screen exists to answer.
             val (label, tone) = broadcastStatus(available, resolved, cameraGranted, hasFrame, state)
-            val chipInset = if (window.isCompact) Space.sm else Space.md
+            val chipInset = when {
+                // An upright picture beside the settings is not much wider than the word.
+                aspect < 1f -> Space.xs
+                window.isCompact -> Space.sm
+                else -> Space.md
+            }
             StatusChip(
                 label = label,
                 tone = tone,
@@ -660,6 +727,8 @@ private fun PairCard(state: BroadcastState, window: WindowClass) {
                 ),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
+                // Smaller before shorter. Cut off, 47821 read as 478, which is a port too.
+                autoSize = TextAutoSize.StepBased(ADDRESS_SMALLEST, ADDRESS_TEXT, 1.sp),
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier.weight(1f),
@@ -762,20 +831,20 @@ private fun broadcastStatus(
     else -> "Not broadcasting" to StatusTone.WAITING
 }
 
-private val HEADER_NAME = 20.sp
-private val HEADER_NAME_LINE = 24.sp
+private val NAME_TEXT = 16.sp
 private val ACTION_TEXT = 13.sp
 private val ADDRESS_TEXT = 23.sp
+private val ADDRESS_SMALLEST = 11.sp
 private val HINT_TEXT = 12.5.sp
 private val HINT_LINE = 19.sp
 private val DIVIDER_GAP = 14.dp
 private val PHONE_QR_SIZE = 96.dp
 
 /** The picture's ground, and the only dark surface the day scheme has. */
-private val PREVIEW_GROUND = Color(0xFF17181F)
+internal val PREVIEW_GROUND = Color(0xFF17181F)
 
 /** Prose printed on that ground — cream, held back so it reads as chrome, not content. */
-private val PREVIEW_GROUND_TEXT = Color(0xFFB8B2A8)
+internal val PREVIEW_GROUND_TEXT = Color(0xFFB8B2A8)
 
 private const val COPIED_VISIBLE_MILLIS = 1600L
 private const val DEFAULT_PREVIEW_ASPECT = 16f / 9f

@@ -1,5 +1,13 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.layout.windowWidth
+import androidx.compose.ui.platform.LocalDensity
+import com.hazemafaneh.babymonitorpro.ui.theme.isStill
+import com.hazemafaneh.babymonitorpro.ui.components.rememberSlidingPills
+import com.hazemafaneh.babymonitorpro.ui.nav.screenChange
+import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
@@ -28,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,7 +65,7 @@ private enum class HomeTab(val label: String, val icon: ImageVector) {
      * It is the tab nobody opens twice, so it neither leads the strip nor takes an equal
      * share of a 393pt phone's width from the two that do.
      */
-    ABOUT("About", BmpIcons.Crib),
+    ABOUT("About", BmpIcons.Baby),
 }
 
 /**
@@ -89,6 +96,11 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
+        val pills = rememberSlidingPills(selected = tab.ordinal)
+        // The words matter more than the glyphs. With large text on a small phone there is not
+        // room for both, and the labels were cut to "Monito" and "Settin".
+        val room = (windowWidth() - window.gutter() * 2 - Space.xs * 2) / HomeTab.entries.size
+        val withIcons = room >= TAB_ICON + Space.xs * 3 + with(LocalDensity.current) { TAB_LONGEST.toDp() }
         Row(
             Modifier
                 // Not the bottom: that is the navigation bar's height, and taken here it opened
@@ -100,13 +112,15 @@ fun HomeScreen(
                 )
                 .padding(horizontal = window.gutter())
                 .padding(top = tvOverscan() + Space.sm, bottom = Space.xs)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .then(pills.strip()),
             horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             for (entry in HomeTab.entries) {
                 TabPill(
                     tab = entry,
                     selected = tab == entry,
+                    withIcon = withIcons,
                     onSelect = { tab = entry },
                     // An equal share of the row each, capped so they do not stretch into
                     // three banners on a desktop window. Fixed minimum widths were what broke
@@ -116,6 +130,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .weight(1f)
                         .widthIn(max = TAB_MAX_WIDTH)
+                        .then(pills.pill(entry.ordinal))
                         // The remote lands on the tab strip, not inside the content: it is
                         // the top of the screen's focus path, and every other target is one
                         // press down from it.
@@ -132,7 +147,12 @@ fun HomeScreen(
                 .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 .safeDrawingPadding(),
         ) {
-            when (tab) {
+            val still = isStill()
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = { screenChange(still) },
+                modifier = Modifier.fillMaxSize(),
+            ) { shown -> when (shown) {
                 HomeTab.MONITOR -> RolePickerScreen(lastRole = lastRole, onPick = onPick)
                 HomeTab.SETTINGS -> SettingsScreen(
                     night = night,
@@ -143,7 +163,7 @@ fun HomeScreen(
                 )
 
                 HomeTab.ABOUT -> AboutScreen()
-            }
+            } }
         }
     }
 }
@@ -159,10 +179,14 @@ fun HomeScreen(
 private fun TabPill(
     tab: HomeTab,
     selected: Boolean,
+    withIcon: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val content by animateColorAsState(
+        if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+    )
     Surface(
         modifier = modifier
             .heightIn(min = Touch.min)
@@ -172,29 +196,28 @@ private fun TabPill(
                 focusShape = MaterialTheme.shapes.extraLarge,
             ),
         shape = MaterialTheme.shapes.extraLarge,
-        color = if (selected) scheme.secondaryContainer else scheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            TAB_BORDER,
-            if (selected) scheme.secondary else scheme.outlineVariant,
-        ),
+        // Drawn by the strip.
+        color = Color.Transparent,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.xs, vertical = TAB_V_PADDING),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                imageVector = tab.icon,
-                contentDescription = null,
-                tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                modifier = Modifier.size(TAB_ICON),
-            )
-            Spacer(Modifier.width(Space.xs))
+            if (withIcon) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = null,
+                    tint = content,
+                    modifier = Modifier.size(TAB_ICON),
+                )
+                Spacer(Modifier.width(Space.xs))
+            }
             Text(
                 text = tab.label,
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = TAB_TEXT),
                 fontWeight = FontWeight.Bold,
-                color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                color = content,
                 // A tab label never wraps. That is the whole of the bug above.
                 maxLines = 1,
                 softWrap = false,
@@ -205,7 +228,9 @@ private fun TabPill(
 
 /** Wide enough for the longest label and its glyph; past that the pill is just a banner. */
 private val TAB_MAX_WIDTH = 200.dp
-private val TAB_BORDER = 1.5.dp
 private val TAB_V_PADDING = 10.dp
 private val TAB_ICON = 18.dp
+
+/** How wide "Settings" is, in text units so that it grows with the text. */
+private val TAB_LONGEST = 60.sp
 private val TAB_TEXT = 14.sp

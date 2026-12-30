@@ -1,5 +1,9 @@
 package com.hazemafaneh.babymonitorpro.ui.video
 
+import com.hazemafaneh.babymonitorpro.ui.nav.screenHasOpened
+import androidx.compose.foundation.layout.Box
+import com.hazemafaneh.babymonitorpro.watch.VideoFeed
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +59,7 @@ import platform.UIKit.UIViewContentMode
 @Composable
 actual fun MjpegVideo(
     endpoint: CameraEndpoint,
+    feed: VideoFeed,
     modifier: Modifier,
     maxFps: Int?,
     onStatus: (VideoStatus) -> Unit,
@@ -75,13 +80,8 @@ actual fun MjpegVideo(
         }
     }
 
-    MjpegFrameLoop(
-        endpoint = endpoint,
-        maxFps = maxFps,
-        onStatus = onStatus,
-        onError = onError,
-        onFrame = onFrame,
-        render = { jpeg ->
+    LaunchedEffect(feed) {
+        feed.attach { jpeg ->
             val decoded = withContext(Dispatchers.Default) { decodeImmediately(jpeg) }
             if (decoded == null) {
                 false
@@ -101,8 +101,16 @@ actual fun MjpegVideo(
                 }
                 true
             }
-        },
-    )
+        }
+    }
+
+    // A native view shows through a hole cut in the canvas. While the screen is still fading in
+    // the hole goes no further than the app's own background, which would flash up where the
+    // black should be. Frames are already arriving, so there is a picture the moment it is let in.
+    if (!screenHasOpened()) {
+        Box(modifier)
+        return
+    }
 
     UIKitView(
         factory = { imageView },

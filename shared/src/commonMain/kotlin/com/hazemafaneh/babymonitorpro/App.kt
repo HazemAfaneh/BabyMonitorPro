@@ -1,33 +1,63 @@
 package com.hazemafaneh.babymonitorpro
 
-import com.hazemafaneh.babymonitorpro.ui.SystemBars
-import androidx.navigation.compose.currentBackStackEntryAsState
-import com.hazemafaneh.babymonitorpro.discovery.Lan
+import com.hazemafaneh.babymonitorpro.ui.nav.darkToDark
+import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
+import com.hazemafaneh.babymonitorpro.ui.nav.MOVE_MILLIS
+import kotlinx.coroutines.delay
+import com.hazemafaneh.babymonitorpro.ui.nav.staysOnScreen
+import com.hazemafaneh.babymonitorpro.ui.layout.MIN_TWO_PANE_HEIGHT
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.ui.NavDisplay
 import com.hazemafaneh.babymonitorpro.core.DeepLinks
 import com.hazemafaneh.babymonitorpro.core.Role
+import com.hazemafaneh.babymonitorpro.core.isTelevision
 import com.hazemafaneh.babymonitorpro.di.appModule
+import com.hazemafaneh.babymonitorpro.discovery.Lan
 import com.hazemafaneh.babymonitorpro.store.AppSettings
 import com.hazemafaneh.babymonitorpro.store.StartupRole
-import com.hazemafaneh.babymonitorpro.ui.Routes
+import com.hazemafaneh.babymonitorpro.ui.SystemBars
+import com.hazemafaneh.babymonitorpro.ui.layout.listSplit
+import com.hazemafaneh.babymonitorpro.ui.layout.rememberFold
+import com.hazemafaneh.babymonitorpro.ui.layout.settingsSplit
+import com.hazemafaneh.babymonitorpro.ui.layout.windowHeight
+import com.hazemafaneh.babymonitorpro.ui.layout.windowWidth
+import com.hazemafaneh.babymonitorpro.ui.nav.LocalSharedScope
+import com.hazemafaneh.babymonitorpro.ui.nav.Pane
+import com.hazemafaneh.babymonitorpro.ui.nav.Screen
+import com.hazemafaneh.babymonitorpro.ui.nav.TwoPaneStrategy
+import com.hazemafaneh.babymonitorpro.ui.nav.leave
+import com.hazemafaneh.babymonitorpro.ui.nav.open
+import com.hazemafaneh.babymonitorpro.ui.nav.screenChange
+import com.hazemafaneh.babymonitorpro.ui.nav.screenState
 import com.hazemafaneh.babymonitorpro.ui.screens.CameraScreen
 import com.hazemafaneh.babymonitorpro.ui.screens.FindCameraScreen
 import com.hazemafaneh.babymonitorpro.ui.screens.HomeScreen
 import com.hazemafaneh.babymonitorpro.ui.screens.LiveViewScreen
 import com.hazemafaneh.babymonitorpro.ui.screens.SettingsScreen
 import com.hazemafaneh.babymonitorpro.ui.theme.BabyMonitorTheme
+import com.hazemafaneh.babymonitorpro.ui.theme.LocalReducedMotion
+import com.hazemafaneh.babymonitorpro.ui.video.videoRendersBehindUi
+import com.hazemafaneh.babymonitorpro.watch.WatchHolder
+import com.hazemafaneh.babymonitorpro.watch.WatchSession
 import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
 import org.koin.dsl.koinConfiguration
@@ -53,23 +83,67 @@ fun App() {
             settings.nightMode = on
         }
 
-        // The endpoint being watched is held here rather than encoded into the route:
-        // it keeps navigation free of URL escaping for device names.
-        var target by remember { mutableStateOf<Watch?>(null) }
-        var opened by remember { mutableIntStateOf(0) }
-
         BabyMonitorTheme(night = night) {
-            val navController = rememberNavController()
+            val backStack = rememberNavBackStack(screenState, Screen.Home)
+            val watching = viewModel { WatchHolder() }
 
-            // The live view is black behind the clock whichever scheme is on.
-            val entry by navController.currentBackStackEntryAsState()
-            SystemBars(darkIcons = !night && entry?.destination?.route != Routes.LIVE)
-
-            // Only from the screen that asked. A double tap on Back used to pop twice, and the
-            // second one took the home screen with it — leaving a blank window and no way out.
-            fun backFrom(route: String) {
-                if (navController.currentDestination?.route == route) navController.popBackStack()
+            // Opened by an alert or by the device's standing job rather than by a tap, or the same
+            // screen in another layout. Nobody asked for a transition there, and in the first case
+            // somebody is waiting for the picture. Over as soon as the change is: the next one is
+            // a tap like any other, and what it moves has to be in place beforehand.
+            var hurry by remember { mutableStateOf(false) }
+            LaunchedEffect(hurry) {
+                if (hurry) {
+                    delay(MOVE_MILLIS.toLong())
+                    hurry = false
+                }
             }
+            fun open(screen: Screen) {
+                hurry = false
+                backStack.open(screen)
+            }
+            fun leave(screen: Screen) {
+                hurry = false
+                backStack.leave(screen)
+            }
+
+            // The connection follows the back stack rather than the screen, so that swapping the
+            // layout under a live view does not touch it.
+            val live = backStack.lastOrNull() as? Screen.Live
+            // The picture alone, on a device with room for the camera list beside it.
+            var fullScreen by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(live) {
+                if (live == null) fullScreen = false
+                if (live == null) watching.close() else watching.open(live.endpoint, settings)
+            }
+
+            // A television has the width and not the pointer: two panes there is two places for the
+            // remote to be lost in. In the browser the picture is a page element rather than part
+            // of this layout, and cannot be framed by it.
+            val fold = rememberFold()
+            val roomForTwo = !isTelevision && !videoRendersBehindUi
+            val listSplit = if (roomForTwo) listSplit(windowWidth(), windowHeight(), fold) else null
+            val settingsSplit =
+                if (isTelevision) null else settingsSplit(windowWidth(), windowHeight(), fold)
+            val listUnderneath = backStack.getOrNull(backStack.lastIndex - 1) == Screen.Find
+            val besideList = live != null && listUnderneath && listSplit != null && !fullScreen
+            val panes = TwoPaneStrategy(
+                window = DpSize(windowWidth(), windowHeight()),
+                list = listSplit.takeIf { !fullScreen },
+                settings = settingsSplit,
+            )
+
+            // Folded, unfolded, or the list put away.
+            val layout = Triple(listSplit == null, settingsSplit == null, fullScreen && live != null)
+            var lastLayout by remember { mutableStateOf(layout) }
+            if (layout != lastLayout) {
+                // Unless the picture went at the same time, which is somebody going back.
+                if (live != null || layout.third == lastLayout.third) hurry = true
+                lastLayout = layout
+            }
+
+            // A picture on its own is black behind the clock whichever scheme is on.
+            SystemBars(darkIcons = !night && (live == null || besideList))
 
             // A tapped alert notification, or a bmpro:// link handed over by the OS. It can
             // arrive before this composition exists — the tap may be what launched the
@@ -83,16 +157,12 @@ fun App() {
                     DeepLinks.consume()
                     return@LaunchedEffect
                 }
-                target = Watch(request.endpoint, request.autoAudio, ++opened)
                 DeepLinks.consume()
-                // singleTop, because this is the alarm path and it repeats. Every tapped
-                // alert notification arrives here, and without it each tap pushed a second
-                // live view on top of the first: two pictures drawn over each other with
-                // two status chips, and — the part that does not show up in a screenshot —
-                // two MJPEG streams, two control channels and two audio players running at
-                // once off one camera. The endpoint lives in [target] rather than the route,
-                // so reusing the entry still switches cameras.
-                navController.navigate(Routes.LIVE) { launchSingleTop = true }
+                // Before the screen, so the sound is on from the first moment rather than from
+                // whenever the live view gets round to asking.
+                watching.open(request.endpoint, settings, listen = request.autoAudio)
+                hurry = true
+                backStack.open(Screen.Live(request.endpoint))
             }
 
             // The device's standing job, if it has one.
@@ -118,91 +188,124 @@ fun App() {
                 if (startupHandled) return@LaunchedEffect
                 startupHandled = true
                 if (arrivedByLink) return@LaunchedEffect
+                hurry = settings.startupRole != StartupRole.ASK
                 when (settings.startupRole) {
                     StartupRole.ASK -> Unit
-                    StartupRole.CAMERA -> navController.navigate(Routes.CAMERA)
-                    StartupRole.VIEWER -> navController.navigate(Routes.FIND)
+                    StartupRole.CAMERA -> backStack.open(Screen.Camera)
+                    StartupRole.VIEWER -> backStack.open(Screen.Find)
                 }
             }
 
-            NavHost(navController = navController, startDestination = Routes.ROLE) {
-                composable(Routes.ROLE) {
-                    HomeScreen(
-                        lastRole = settings.lastRole,
-                        night = night,
-                        onNightChanged = setNight,
-                        onPick = { role ->
-                            settings.lastRole = role
-                            navController.navigate(
-                                if (role == Role.CAMERA) Routes.CAMERA else Routes.FIND
-                            ) { launchSingleTop = true }
+            val still = hurry || isTelevision || LocalReducedMotion.current
+            // Painted, because screens fade into one another and what is behind them shows through
+            // half way: the launch theme's yellow, at full brightness, in a dark room.
+            SharedTransitionLayout(Modifier.background(MaterialTheme.colorScheme.background)) {
+                CompositionLocalProvider(LocalSharedScope provides if (still) null else this) {
+                    NavDisplay(
+                        backStack = backStack,
+                        onBack = {
+                            hurry = false
+                            if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                         },
-                        // Already home: stopping the broadcast from the Settings tab has
-                        // nowhere to navigate to, and popping the only entry would leave an
-                        // empty back stack.
-                        onStop = {},
-                    )
-                }
+                        sceneStrategies = listOf(panes),
+                        transitionSpec = {
+                            // Out of the scanner, which is dark already.
+                            val scanned = live?.endpoint?.source == CameraEndpoint.Source.QR
+                            val cut = still || staysOnScreen()
+                            if (scanned && !cut) darkToDark() else screenChange(cut)
+                        },
+                        popTransitionSpec = { screenChange(still || staysOnScreen()) },
+                        predictivePopTransitionSpec = { screenChange(still || staysOnScreen()) },
+                        entryProvider = entryProvider {
+                            entry<Screen.Home> {
+                                // As it was on arrival. Picking a role changes it, and the badge would
+                                // hop to the other card just as that card starts to move.
+                                val lastRole = remember { settings.lastRole }
+                                HomeScreen(
+                                    lastRole = lastRole,
+                                    night = night,
+                                    onNightChanged = setNight,
+                                    onPick = { role ->
+                                        settings.lastRole = role
+                                        open(if (role == Role.CAMERA) Screen.Camera else Screen.Find)
+                                    },
+                                    // Already home: stopping the broadcast from the Settings tab has
+                                    // nowhere to navigate to.
+                                    onStop = {},
+                                )
+                            }
 
-                composable(Routes.CAMERA) {
-                    CameraScreen(
-                        night = night,
-                        onNightChanged = setNight,
-                        // No onStop: stopping is a toggle on the screen itself now, and it
-                        // leaves the parent where they were rather than throwing them back
-                        // to the role picker.
-                        onSettings = {
-                            navController.navigate(Routes.CAMERA_SETTINGS) { launchSingleTop = true }
+                            entry<Screen.Camera>(metadata = Pane.CAMERA.metadata) {
+                                CameraScreen(
+                                    night = night,
+                                    onNightChanged = setNight,
+                                    // No onStop: stopping is a toggle on the screen itself, and it
+                                    // leaves the parent where they were rather than throwing them back
+                                    // to the role picker.
+                                    onSettings = { open(Screen.CameraSettings) },
+                                )
+                            }
+
+                            entry<Screen.CameraSettings>(metadata = Pane.SETTINGS.metadata) {
+                                SettingsScreen(
+                                    night = night,
+                                    onNightChanged = setNight,
+                                    onBack = { leave(Screen.CameraSettings) },
+                                    // Back to the camera screen, which now shows an idle camera and a
+                                    // Start button — rather than all the way out to the role picker.
+                                    onStop = { leave(Screen.CameraSettings) },
+                                    // Beside the camera screen the picture is already there, and
+                                    // a phone on its side has no height to hold it.
+                                    showPreview = settingsSplit == null && !isTelevision &&
+                                        windowHeight() >= MIN_TWO_PANE_HEIGHT,
+                                )
+                            }
+
+                            entry<Screen.Find>(metadata = Pane.CAMERA_LIST.metadata) {
+                                FindCameraScreen(
+                                    onConnect = { open(Screen.Live(it)) },
+                                    onBack = { leave(Screen.Find) },
+                                    // Only while it is beside the picture. On its way out, on a phone, it should
+                                    // leave looking the way it did when it was tapped.
+                                    watching = live?.endpoint.takeIf { besideList },
+                                )
+                            }
+
+                            entry<Screen.Live>(metadata = Pane.PICTURE.metadata) { key ->
+                                // Kept after the session closes, because this screen is still on its way
+                                // out when that happens.
+                                // The same goes for how it was laid out: it leaves looking as it did.
+                                var beside by remember { mutableStateOf(besideList) }
+                                var listToShow by remember { mutableStateOf(false) }
+                                if (live?.endpoint?.id == key.endpoint.id) {
+                                    beside = besideList
+                                    listToShow = listUnderneath && listSplit != null
+                                }
+                                var shown by remember { mutableStateOf<WatchSession?>(null) }
+                                val current = watching.session
+                                if (current != null && current.endpoint.id == key.endpoint.id) shown = current
+                                val session = shown
+                                if (session == null) {
+                                    Box(Modifier.fillMaxSize().background(Color.Black))
+                                } else {
+                                    LiveViewScreen(
+                                        session = session,
+                                        night = night,
+                                        onNightChanged = setNight,
+                                        onBack = { leave(key) },
+                                        besideList = beside,
+                                        onToggleFullScreen = if (listToShow) {
+                                            { fullScreen = !fullScreen }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+                            }
                         },
                     )
-                }
-
-                composable(Routes.CAMERA_SETTINGS) {
-                    SettingsScreen(
-                        night = night,
-                        onNightChanged = setNight,
-                        onBack = { backFrom(Routes.CAMERA_SETTINGS) },
-                        // Back to the camera screen, which now shows an idle camera and a
-                        // Start button — rather than all the way out to the role picker.
-                        onStop = { backFrom(Routes.CAMERA_SETTINGS) },
-                    )
-                }
-
-                composable(Routes.FIND) {
-                    FindCameraScreen(
-                        onConnect = { endpoint ->
-                            target = Watch(endpoint, autoAudio = false, opened = ++opened)
-                            navController.navigate(Routes.LIVE) { launchSingleTop = true }
-                        },
-                        onBack = { backFrom(Routes.FIND) },
-                    )
-                }
-
-                composable(Routes.LIVE) {
-                    val current = target
-                    if (current == null) {
-                        // Nothing selected (process restart landed here) — go back.
-                        LaunchedEffect(Unit) { backFrom(Routes.LIVE) }
-                    } else {
-                        LiveViewScreen(
-                            endpoint = current.endpoint,
-                            autoAudio = current.autoAudio,
-                            opened = current.opened,
-                            night = night,
-                            onNightChanged = setNight,
-                            onBack = { backFrom(Routes.LIVE) },
-                        )
-                    }
                 }
             }
         }
     }
 }
-
-/** What the live view needs, kept out of the route so names need no escaping. */
-private data class Watch(
-    val endpoint: CameraEndpoint,
-    val autoAudio: Boolean,
-    /** Counts openings, so a second alert tapped for the same camera is still an event. */
-    val opened: Int,
-)

@@ -34,34 +34,50 @@ object BmpIcons {
     /**
      * The app itself, and this camera.
      *
-     * App mark, camera identity, the discovered-camera rows, the live-view bar — the four
-     * places a parent needs to know *which device* they are looking at.
+     * Camera identity, the discovered-camera rows, the live-view bar — the places a parent
+     * needs to know *which device* they are looking at.
      *
-     * The same cot as the launcher icon, the notifications and the television banner. It used
-     * to be a teddy drawn here by hand, which meant the app had two marks: a cot on the home
-     * screen and in the shade, a bear everywhere inside. Neither was wrong and together they
-     * were worse than either, because a mark's whole job is to be recognised as the same thing
-     * twice.
+     * The baby from the launcher icon, in one colour: at 18dp the cheeks, the curl and the
+     * second wave are dirt. The notification icon is the same drawing, so whatever the size, the
+     * mark is recognised as the same thing twice. [AppMark] is the icon itself.
      *
-     * Byte for byte the launcher's own path, so the mark on a home screen and the mark inside
-     * the app are the same drawing rather than two drawings of the same idea.
-     *
-     * Material Symbols are published on a 960x960 grid whose y runs from -960 to 0, so a group
-     * places the art rather than the coordinates being rewritten — swapping in another symbol
-     * is then one string. It is a filled silhouette where the rest of this set is line work,
-     * which is the trade: the mark matches the icon exactly, and it reads heavier than the
-     * teddy did beside it.
+     * The face is in a finer line than the rest. At full weight the shut eyes close up and the
+     * baby appears to be wearing sunglasses.
      */
-    val Crib: ImageVector by lazy {
+    val Baby: ImageVector by lazy {
+        bmpIcon("Baby") {
+            fun line(path: String, width: Float) = addPath(
+                pathData = addPathNodes(path),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = width,
+                strokeLineCap = StrokeCap.Round,
+            )
+            line(BABY_OUTLINE, STROKE_WIDTH)
+            line(BABY_FACE, FINE_STROKE_WIDTH)
+        }
+    }
+
+    /** The launcher icon's own drawing, colours and all, without its ground. Not for tinting. */
+    val AppMark: ImageVector by lazy {
         ImageVector.Builder(
-            name = "Crib",
-            defaultWidth = ICON_SIZE.dp,
-            defaultHeight = ICON_SIZE.dp,
-            viewportWidth = SYMBOL_GRID,
-            viewportHeight = SYMBOL_GRID,
+            name = "AppMark",
+            defaultWidth = APP_MARK_SIZE.dp,
+            defaultHeight = APP_MARK_SIZE.dp,
+            viewportWidth = APP_MARK_SIZE,
+            viewportHeight = APP_MARK_SIZE,
         ).apply {
-            group(translationY = SYMBOL_GRID) {
-                addPath(pathData = addPathNodes(COT_PATH), fill = SolidColor(Color.Black))
+            // The launcher canvas has a margin for the mask to cut into.
+            group(translationX = -APP_MARK_MARGIN, translationY = -APP_MARK_MARGIN) {
+                fun line(path: String, color: Long, width: Float) = addPath(
+                    pathData = addPathNodes(path),
+                    stroke = SolidColor(Color(color)),
+                    strokeLineWidth = width,
+                    strokeLineCap = StrokeCap.Round,
+                )
+                line(MARK_SIGNAL, 0xFFFFD84D, 3.6f)
+                addPath(pathData = addPathNodes(MARK_HEAD), fill = SolidColor(Color(0xFFFFE2C6)))
+                addPath(pathData = addPathNodes(MARK_CHEEKS), fill = SolidColor(Color(0xFFFFB59B)))
+                line(MARK_FACE, 0xFF5A4415, 2.4f)
             }
         }.build()
     }
@@ -220,6 +236,30 @@ object BmpIcons {
                 lineTo(21f, 18.5f)
                 lineTo(12.5f, 18.5f)
                 close()
+            }
+        }
+    }
+
+    /** Give the picture the whole window: four corners, pulled outwards. */
+    val Expand: ImageVector by lazy {
+        bmpIcon("Expand") {
+            strokePath {
+                moveTo(9f, 4.5f); lineTo(4.5f, 4.5f); lineTo(4.5f, 9f)
+                moveTo(15f, 4.5f); lineTo(19.5f, 4.5f); lineTo(19.5f, 9f)
+                moveTo(9f, 19.5f); lineTo(4.5f, 19.5f); lineTo(4.5f, 15f)
+                moveTo(15f, 19.5f); lineTo(19.5f, 19.5f); lineTo(19.5f, 15f)
+            }
+        }
+    }
+
+    /** And back beside the list: the same corners, pointing in. */
+    val Shrink: ImageVector by lazy {
+        bmpIcon("Shrink") {
+            strokePath {
+                moveTo(9f, 4.5f); lineTo(9f, 9f); lineTo(4.5f, 9f)
+                moveTo(15f, 4.5f); lineTo(15f, 9f); lineTo(19.5f, 9f)
+                moveTo(9f, 19.5f); lineTo(9f, 15f); lineTo(4.5f, 15f)
+                moveTo(15f, 19.5f); lineTo(15f, 15f); lineTo(19.5f, 15f)
             }
         }
     }
@@ -429,17 +469,29 @@ private fun ImageVector.Builder.solidPath(block: PathBuilder.() -> Unit) {
 
 private const val ICON_SIZE = 24f
 
-/** Material Symbols' canvas. See [BmpIcons.Crib]. */
-private const val SYMBOL_GRID = 960f
+// `ic_notification.xml`, path for path.
+private const val BABY_OUTLINE =
+    "M5.4,4.4A10.4,10.4 0,0 1,18.6 4.4M5.1,13.2A7.1,7.1 0,0 1,18.9 13.2a1.7,1.7 0,0 1" +
+        ",0 3.3A7.1,7.1 0,0 1,5.1 16.5a1.7,1.7 0,0 1,0 -3.3z"
+private const val BABY_FACE = "M8,14.3q1.35,1.9 2.7,0M13.3,14.3q1.35,1.9 2.7,0M10.6,17.9q1.4,1.4 2.8,0"
+private const val FINE_STROKE_WIDTH = 1.2f
 
-/** `crib` from Material Symbols (Apache 2.0) — the launcher icon's path, unchanged. */
-private const val COT_PATH =
-    "M480-80q-69 0-132.5-23T230-168q-14-11-15-28.5t11-29.5q12-12 28.5-12t30.5 11q8 7 17 13t18 " +
-        "11v-117h-80q-33 0-56.5-23.5T160-400v-240q0-66 47-113t113-47h120q17 0 28.5 11.5T480-760" +
-        "v160h240q33 0 56.5 23.5T800-520v120q0 33-23.5 56.5T720-320h-80v117q10-6 19-12t18-13q13" +
-        "-11 30-10t28 12q12 12 11 28.5T732-170q-54 43-118.5 66.5T480-80Zm0-80q20 0 40-2.5t40-7." +
-        "5v-150H400v150q20 5 40 7.5t40 2.5Z"
+/** What a launcher shows of its 108dp canvas, and what it may cut off on each side. */
+private const val APP_MARK_SIZE = 72f
+private const val APP_MARK_MARGIN = 18f
 
+// `ic_launcher_foreground.xml`, path for path.
+private const val MARK_SIGNAL =
+    "M38.5,42.38A25,25 0,0 1,69.5 42.38M34.16,36.89A32,32 0,0 1,73.84 36.89"
+private const val MARK_HEAD =
+    "M31.06,63a4.44,4.44 0,1 1,8.88 0a4.44,4.44 0,1 1,-8.88 0zM68.06,63a4.44,4.44 0,1 1,8" +
+        ".88 0a4.44,4.44 0,1 1,-8.88 0zM35.5,62a18.5,18.5 0,1 1,37 0a18.5,18.5 0,1 1,-37 0z"
+private const val MARK_CHEEKS =
+    "M40.13,68.66a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0zM63.07,68.66a2.4,2.4 0,1 1,4.8" +
+        " 0a2.4,2.4 0,1 1,-4.8 0z"
+private const val MARK_FACE =
+    "M53,44c-1,5 6,7 7,2.6c0.6,-3 -3.4,-3.6 -3.8,-1M42.53,62.5q3.5,3.7 7,0M58.47,62.5q3.5" +
+        ",3.7 7,0M50.3,69.77q3.7,3.7 7.4,0"
 
 /** 1.8dp at 24dp. Thin enough to read as a line drawing, thick enough to survive at 20dp. */
 private const val STROKE_WIDTH = 1.8f

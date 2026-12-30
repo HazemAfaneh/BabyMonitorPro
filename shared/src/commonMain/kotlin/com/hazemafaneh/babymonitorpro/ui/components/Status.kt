@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -91,6 +92,8 @@ fun StatusChip(
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = PILL_TEXT),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (trailing != null) {
                 Spacer(Modifier.size(Space.xs))
@@ -280,6 +283,8 @@ fun OverlayPill(text: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelLarge.copy(fontSize = PILL_TEXT),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = PILL_H_PADDING, vertical = PILL_V_PADDING),
         )
     }

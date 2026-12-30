@@ -117,7 +117,8 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
-            implementation(libs.navigation.compose)
+            implementation(libs.navigation3.ui)
+            implementation(libs.compose.adaptive)
 
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
@@ -134,6 +135,10 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+        }
+        jvmTest.dependencies {
+            // Dispatchers.Main, which the desktop app brings and a bare test run does not.
+            implementation(libs.kotlinx.coroutinesSwing)
         }
         jvmMain.dependencies {
             implementation(libs.ktor.client.cio)

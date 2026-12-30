@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro.ui.theme
 
+import com.hazemafaneh.babymonitorpro.core.isTelevision
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -183,3 +184,6 @@ fun BabyMonitorTheme(
     }
 }
 
+/** Whether things should change on the spot: somebody asked for that, or it is a television. */
+@Composable
+fun isStill(): Boolean = isTelevision || LocalReducedMotion.current

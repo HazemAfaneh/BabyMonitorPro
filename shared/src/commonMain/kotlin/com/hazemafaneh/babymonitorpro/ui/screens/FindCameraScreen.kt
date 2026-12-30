@@ -1,9 +1,19 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedCard
+import com.hazemafaneh.babymonitorpro.ui.nav.rises
+import com.hazemafaneh.babymonitorpro.ui.nav.onShared
+import com.hazemafaneh.babymonitorpro.ui.nav.SharedSurface
+import com.hazemafaneh.babymonitorpro.ui.components.RoleHeader
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedName
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedMark
+import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.core.Role
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +79,6 @@ import com.hazemafaneh.babymonitorpro.discovery.createBrowser
 import com.hazemafaneh.babymonitorpro.discovery.ownLanAddresses
 import com.hazemafaneh.babymonitorpro.store.AppSettings
 import com.hazemafaneh.babymonitorpro.ui.components.Chevron
-import com.hazemafaneh.babymonitorpro.ui.components.PrivacyLine
 import com.hazemafaneh.babymonitorpro.ui.components.SectionLabel
 import com.hazemafaneh.babymonitorpro.ui.layout.gutter
 import com.hazemafaneh.babymonitorpro.ui.layout.rememberWindowClass
@@ -99,6 +108,8 @@ import org.koin.compose.koinInject
 fun FindCameraScreen(
     onConnect: (CameraEndpoint) -> Unit,
     onBack: () -> Unit,
+    /** The camera on show beside this list, when there is one. */
+    watching: CameraEndpoint? = null,
 ) {
     val settings = koinInject<AppSettings>()
     val window = rememberWindowClass()
@@ -206,10 +217,12 @@ fun FindCameraScreen(
         onDispose { browser?.stop() }
     }
 
+    // Beside its own picture this list stays on screen, and the moment is over.
+    LaunchedEffect(watching) { if (watching != null) paired = null }
     val justPaired = paired
     if (justPaired != null) {
         PairingCelebration(
-            cameraName = justPaired.name,
+            camera = justPaired,
             onDone = { onConnect(justPaired) },
         )
         return
@@ -273,29 +286,7 @@ fun FindCameraScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = CONTENT_MAX_WIDTH)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = Space.xxs, bottom = Space.sm)
-                    .heightIn(min = Touch.min),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // The moon is the viewer role's mark, the same one the role picker's second
-                // card carries — so arriving here confirms which half of the app you chose.
-                IconPlate(
-                    icon = BmpIcons.Moon,
-                    fill = BmpTheme.tints.grape.fill,
-                    contentColor = BmpTheme.tints.grape.glyph,
-                    size = PlateSize.small,
-                )
-                Spacer(Modifier.width(Space.xs))
-                Text(
-                    text = "Find your camera",
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = TITLE_TEXT),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
+            RoleHeader(Role.VIEWER, Modifier.padding(top = Space.xs, bottom = Space.sm)) {
                 TextButton(
                     onClick = onBack,
                     colors = ButtonDefaults.textButtonColors(
@@ -310,13 +301,15 @@ fun FindCameraScreen(
                 }
             }
 
+            Column(Modifier.rises()) {
             // Discovery owns the top card at full width. It is the route that costs the
             // parent nothing, and the two below it are the ways out when it fails.
             DiscoveryCard(
                 meta = when {
                     discoveryImpossible -> "not available here"
-                    searching || localProbing -> "searching…"
-                    onScreen.isEmpty() -> "mDNS · local only"
+                    // Not "searching": the button beside it says that, and it went on saying
+                    // so underneath cameras that had already been found.
+                    onScreen.isEmpty() -> "your WiFi only"
                     onScreen.size == 1 -> "1 found"
                     else -> "${onScreen.size} found"
                 },
@@ -362,7 +355,7 @@ fun FindCameraScreen(
                                 // read as a set of buttons of equal weight; with one tinted
                                 // the eye lands on the camera most likely to be the answer
                                 // and can still see the others are the same kind of thing.
-                                highlighted = index == 0,
+                                highlighted = if (watching == null) index == 0 else camera.host == watching.host,
                                 onClick = { onConnect(camera) },
                             )
                         }
@@ -394,7 +387,7 @@ fun FindCameraScreen(
                                     port = camera.port,
                                     source = CameraEndpoint.Source.MANUAL,
                                 ),
-                                highlighted = false,
+                                highlighted = camera.host == watching?.host,
                                 onClick = {
                                     onConnect(
                                         CameraEndpoint(
@@ -448,7 +441,11 @@ fun FindCameraScreen(
                 // Two small equals, side by side. Stacked full-width they read as a ranking,
                 // and neither of them outranks the other: which one is faster depends on
                 // whether the parent is holding both devices.
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Row(
+                    // As tall as the taller one: their notes do not wrap to the same length.
+                    Modifier.height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
                     if (qrScanningSupported) {
                         RouteCard(
                             icon = BmpIcons.Camera,
@@ -459,7 +456,7 @@ fun FindCameraScreen(
                                 scannerDenied = false
                                 scanning = true
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                     }
                     RouteCard(
@@ -471,7 +468,7 @@ fun FindCameraScreen(
                         title = "Type the address",
                         note = "It's on the camera screen",
                         onClick = { manualOpen = true },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
@@ -493,6 +490,7 @@ fun FindCameraScreen(
                 },
             )
             Spacer(Modifier.height(Space.xl))
+            }
         }
     }
 }
@@ -660,14 +658,16 @@ private fun DiscoveredRow(
     val addressColor =
         if (highlighted) lemon.glyph else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Surface(
+    SharedSurface(
+        key = camera.sharedCard(),
+        color = fill,
+        border = border,
+        borderWidth = CARD_BORDER,
+        shape = RoundedCornerShape(ROW_RADIUS),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(ROW_RADIUS))
             .pressable(onClick = onClick, wide = true),
-        color = fill,
-        shape = RoundedCornerShape(ROW_RADIUS),
-        border = BorderStroke(CARD_BORDER, border),
     ) {
         Row(
             Modifier
@@ -678,15 +678,17 @@ private fun DiscoveredRow(
             // Same teddy the camera screen shows for itself. This is the one row in the
             // app a parent taps without reading, and the mark is what they aim at.
             IconPlate(
-                icon = BmpIcons.Crib,
+                icon = BmpIcons.Baby,
                 fill = MaterialTheme.colorScheme.surface,
                 contentColor = if (highlighted) lemon.glyph else MaterialTheme.colorScheme.onSurfaceVariant,
                 size = PlateSize.row,
+                modifier = Modifier.shared(camera.sharedMark()),
             )
             Spacer(Modifier.width(Space.sm))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = camera.name,
+                    modifier = Modifier.shared(camera.sharedName()),
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = ROW_NAME),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -702,10 +704,11 @@ private fun DiscoveredRow(
                     ),
                     color = addressColor,
                     maxLines = 1,
+                    modifier = Modifier.onShared(),
                 )
             }
             Spacer(Modifier.width(Space.xs))
-            Chevron(color = addressColor)
+            Box(Modifier.onShared()) { Chevron(color = addressColor) }
         }
     }
 }
@@ -799,7 +802,7 @@ private fun ManualCard(
                     keyboardActions = KeyboardActions(onGo = { onConnect() }),
                     value = host,
                     onValueChange = onHostChange,
-                    placeholder = { Text("192.168.1.42") },
+                    placeholder = { Text("192.168.1.42", maxLines = 1, softWrap = false) },
                     singleLine = true,
                     isError = error != null,
                     textStyle = MaterialTheme.typography.titleMedium.copy(

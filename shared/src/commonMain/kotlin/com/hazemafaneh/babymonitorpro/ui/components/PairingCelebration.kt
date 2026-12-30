@@ -1,5 +1,9 @@
 package com.hazemafaneh.babymonitorpro.ui.components
 
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedMark
+import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.ui.icons.BmpIcons
+import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -53,7 +57,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun PairingCelebration(
-    cameraName: String,
+    camera: CameraEndpoint,
     onDone: () -> Unit,
 ) {
     val motion = BmpTheme.motion
@@ -153,8 +157,17 @@ fun PairingCelebration(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.alpha(disc.value.coerceIn(0f, 1f)),
                 ) {
+                    // The mark this camera has everywhere else, and on its way to the live view.
+                    IconPlate(
+                        icon = BmpIcons.Baby,
+                        fill = BmpTheme.tints.lemon.fill,
+                        contentColor = BmpTheme.tints.lemon.glyph,
+                        size = PlateSize.row,
+                        modifier = Modifier.shared(camera.sharedMark()),
+                    )
+                    Spacer(Modifier.height(Space.xs))
                     Text(
-                        text = cameraName,
+                        text = camera.name,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = NAME_TEXT),
                         fontWeight = FontWeight.Bold,
                         color = ON_GROUND,

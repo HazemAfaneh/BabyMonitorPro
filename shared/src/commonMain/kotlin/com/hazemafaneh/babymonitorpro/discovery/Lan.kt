@@ -42,6 +42,15 @@ object Lan {
     }
 
     /**
+     * The IPv4 address in a `sockaddr_in` as Apple platforms lay it out, or null for any other
+     * family: a length, the family, two bytes of port, then the four that matter.
+     */
+    fun ipv4Of(sockaddr: ByteArray): String? {
+        if (sockaddr.size < 8 || sockaddr[1].toInt() != APPLE_AF_INET) return null
+        return (4..7).joinToString(".") { (sockaddr[it].toInt() and 0xFF).toString() }
+    }
+
+    /**
      * Whether a viewer may open [host]: a LAN address, or a name only this network can answer.
      *
      * `.local` is resolved by asking the WiFi itself. Any other name goes to a DNS server that
@@ -91,4 +100,6 @@ object Lan {
 
     /** Two /24s' worth. A household with more subnets than that has mDNS working. */
     private const val MAX_CANDIDATES = 520
+
+    private const val APPLE_AF_INET = 2
 }

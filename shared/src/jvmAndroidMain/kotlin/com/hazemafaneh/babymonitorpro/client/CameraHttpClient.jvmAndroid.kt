@@ -22,7 +22,7 @@ internal actual fun cameraHttpClient(configure: HttpClientConfig<*>.() -> Unit):
  * immediately" everyone was seeing; nothing was wrong with the WiFi.
  *
  * - `requestTimeout = 0` disables the request deadline. A monitor stream is measured in
- *   hours, and the stall watchdog in `MjpegFrameLoop` is the thing that decides a stream is
+ *   hours, and the stall watchdog in `VideoFeed` is the thing that decides a stream is
  *   dead — it can tell a stalled stream from a slow one, which a fixed deadline cannot.
  * - `connectTimeout` stays short. Failing to *reach* a camera should be quick, because that
  *   is the case where retrying is the right answer.

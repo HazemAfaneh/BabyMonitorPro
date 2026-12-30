@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro.ui.video
 
+import com.hazemafaneh.babymonitorpro.watch.VideoFeed
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,6 +60,7 @@ private external val document: DomDocument
 @Composable
 actual fun MjpegVideo(
     endpoint: CameraEndpoint,
+    feed: VideoFeed,
     modifier: Modifier,
     maxFps: Int?,
     onStatus: (VideoStatus) -> Unit,

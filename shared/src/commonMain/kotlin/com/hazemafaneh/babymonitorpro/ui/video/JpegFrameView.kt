@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.video
 
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,23 @@ import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+
+/** Only ever a moment old: a camera that was off must not come back with yesterday's picture. */
+private object LastDrawn {
+    private val RECENT = 500.milliseconds
+    private var source: Flow<ByteArray>? = null
+    private var picture: ImageBitmap? = null
+    private var at = TimeSource.Monotonic.markNow()
+
+    fun set(source: Flow<ByteArray>, picture: ImageBitmap) {
+        this.source = source
+        this.picture = picture
+        at = TimeSource.Monotonic.markNow()
+    }
+
+    fun of(source: Flow<ByteArray>?): ImageBitmap? =
+        picture.takeIf { source != null && source === this.source && at.elapsedNow() < RECENT }
+}
 
 /**
  * Draws a stream of JPEG frames this device is already producing — the camera's own view of
@@ -60,7 +79,9 @@ internal fun JpegFrameView(
     onAspectRatio: (Float) -> Unit = {},
     placeholder: @Composable () -> Unit = {},
 ) {
-    var frame by remember(frames) { mutableStateOf<ImageBitmap?>(null) }
+    // The last picture another of these drew, if that was a moment ago. Moving between the camera
+    // and its settings makes a new view, and it was black until its first frame was decoded.
+    var frame by remember(frames) { mutableStateOf(LastDrawn.of(frames)) }
     val reportAspect by rememberUpdatedState(onAspectRatio)
     // How wide the box actually is, in pixels, so the decoder can stop at that width. A
     // plain var read from the collector rather than state: it changes on layout, not per
@@ -72,6 +93,7 @@ internal fun JpegFrameView(
         // Held here rather than in state: the shape changes once, when the first frame
         // lands, and putting it in state would recompose this on every frame to no purpose.
         var lastAspect = 0f
+        frame?.let { reportAspect(it.width.toFloat() / it.height) }
         // The source drops frames for a slow collector rather than queueing them, so a
         // decode that cannot keep up falls behind in rate, never in time.
         source.collect { jpeg ->
@@ -82,6 +104,7 @@ internal fun JpegFrameView(
             val decoded = withContext(Dispatchers.Default) { decodeJpegFrame(jpeg, bound) }
                 ?: return@collect
             frame = decoded
+            LastDrawn.set(source, decoded)
             val aspect = if (decoded.height > 0) decoded.width.toFloat() / decoded.height else 0f
             if (aspect > 0f && aspect != lastAspect) {
                 lastAspect = aspect

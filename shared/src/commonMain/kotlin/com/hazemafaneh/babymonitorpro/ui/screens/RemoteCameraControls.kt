@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.components.PillChoices
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -251,7 +252,7 @@ fun RemoteCameraControls(
                 // second. Said plainly rather than discovered.
                 PanelLabel("Picture — changing these blinks the feed")
                 Spacer(Modifier.height(Space.xs))
-                PanelChoices(
+                PillChoices(
                     options = VIDEO_HEIGHTS.map { it.label to it.height },
                     selected = status.videoHeight,
                     onSelect = { height ->
@@ -265,7 +266,7 @@ fun RemoteCameraControls(
                     },
                 )
                 Spacer(Modifier.height(Space.xs))
-                PanelChoices(
+                PillChoices(
                     options = FRAME_RATES.map { "$it fps" to it },
                     selected = status.frameRate,
                     onSelect = { onChange(ControlMessage.SetCameraSettings(frameRate = it)) },
@@ -366,51 +367,6 @@ private fun PanelSlider(value: Float, onValueChange: (Float) -> Unit, onCommit: 
             inactiveTickColor = Color.Transparent,
         ),
     )
-}
-
-@Composable
-private fun <T> PanelChoices(
-    options: List<Pair<String, T>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        for ((label, value) in options) {
-            val isSelected = value == selected
-            Surface(
-                modifier = Modifier
-                    .heightIn(min = Touch.min)
-                    .pressable(
-                        onClick = { onSelect(value) },
-                        role = SemanticsRole.RadioButton,
-                        focusShape = MaterialTheme.shapes.extraLarge,
-                    ),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = if (isSelected) scheme.secondaryContainer else scheme.surface,
-                border = BorderStroke(
-                    CARD_BORDER,
-                    if (isSelected) scheme.secondary else scheme.outlineVariant,
-                ),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = Space.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = ACTION),
-                        fontWeight = FontWeight.Bold,
-                        color = if (isSelected) {
-                            scheme.onSecondaryContainer
-                        } else {
-                            scheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
