@@ -23,9 +23,14 @@ object PairingUri {
         return Parsed(hostPort.first, hostPort.second)
     }
 
-    /** Accepts `host`, `host:port`, or a bare IPv4 — used by the manual-entry row. */
+    /**
+     * Accepts `host`, `host:port`, or a bare IPv4 — used by the manual-entry row.
+     *
+     * Also a whole pasted URL: a keyboard or a browser's address bar adds `http://` without
+     * being asked, and the address inside it is perfectly good.
+     */
     fun parseHostPort(input: String): Pair<String, Int>? {
-        val text = input.trim().removeSuffix("/")
+        val text = input.trim().substringAfter("://").substringBefore('/').trim()
         if (text.isEmpty()) return null
 
         val colon = text.lastIndexOf(':')

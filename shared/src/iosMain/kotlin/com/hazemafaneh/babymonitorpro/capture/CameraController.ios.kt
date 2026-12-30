@@ -8,6 +8,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.get
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.value
+import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -19,6 +20,7 @@ import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioConverter
 import platform.AVFAudio.AVAudioConverterInputStatus
 import platform.AVFAudio.AVAudioConverterInputStatus_HaveData
+import platform.AVFAudio.AVAudioConverterInputStatus_NoDataNow
 import platform.AVFAudio.AVAudioFormat
 import platform.AVFAudio.AVAudioPCMBuffer
 import platform.AVFAudio.AVAudioPCMFormatInt16
@@ -41,7 +43,12 @@ import platform.AVFoundation.AVCaptureVideoOrientationLandscapeRight
 import platform.AVFoundation.AVCaptureVideoOrientationPortrait
 import platform.AVFoundation.AVCaptureVideoOrientationPortraitUpsideDown
 import platform.AVFoundation.AVCaptureVideoDataOutputSampleBufferDelegateProtocol
+import platform.AVFoundation.AVAuthorizationStatusDenied
+import platform.AVFoundation.AVAuthorizationStatusRestricted
+import platform.AVFoundation.AVMediaTypeAudio
 import platform.AVFoundation.AVMediaTypeVideo
+import platform.AVFoundation.authorizationStatusForMediaType
+import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.AVFoundation.AVCaptureDeviceTypeBuiltInWideAngleCamera
 import platform.AVFoundation.AVCaptureTorchModeOff
 import platform.AVFoundation.AVCaptureTorchModeOn
@@ -118,9 +125,22 @@ actual class CameraController actual constructor(private val config: CaptureConf
                 kCGImageDestinationLossyCompressionQuality to
                     NSNumber(double = config.jpegQuality / 100.0),
             )
-            val jpeg = context.JPEGRepresentationOfImage(image, colorSpace, options) ?: return
+            val sized = image.scaledDownTo(config.height)
+            val jpeg = context.JPEGRepresentationOfImage(sized, colorSpace, options) ?: return
             frameFlow.tryEmit(jpeg.toByteArray())
         }
+    }
+
+    /**
+     * The picture size the parent chose. The sensor always runs at 720p — the capture presets
+     * below that are 4:3, which crops the cot — so the smaller sizes are scaled here. Without
+     * this the setting did nothing on an iPhone except change what the screen claimed.
+     */
+    private fun CIImage.scaledDownTo(shortSide: Int): CIImage {
+        val current = extent.useContents { minOf(size.width, size.height) }
+        if (current <= shortSide) return this
+        val factor = shortSide / current
+        return imageByApplyingTransform(CGAffineTransformMakeScale(factor, factor))
     }
 
     // `startRunning` and `stopRunning` block until the camera has actually spun up or down —
@@ -295,6 +315,9 @@ actual class MicController actual constructor(private val config: AudioConfig) {
 
             val inputNode = engine.inputNode
             val inputFormat = inputNode.inputFormatForBus(0u)
+            // No usable input — the microphone is held by a call, or there is none. Installing a
+            // tap on this format raises an Objective-C exception that Kotlin cannot catch.
+            if (inputFormat.sampleRate <= 0.0 || inputFormat.channelCount == 0u) return
             val converter = AVAudioConverter(fromFormat = inputFormat, toFormat = outputFormat)
 
             inputNode.installTapOnBus(
@@ -311,7 +334,11 @@ actual class MicController actual constructor(private val config: AudioConfig) {
                 var delivered = false
                 converter.convertToBuffer(converted, null) { _, status ->
                     // One shot per tap: hand the buffer over once, then report no more data.
-                    status?.pointed?.value = AVAudioConverterInputStatus_HaveData
+                    status?.pointed?.value = if (delivered) {
+                        AVAudioConverterInputStatus_NoDataNow
+                    } else {
+                        AVAudioConverterInputStatus_HaveData
+                    }
                     if (delivered) null else buffer.also { delivered = true }
                 }
 
@@ -358,10 +385,22 @@ private fun NSData.toByteArray(): ByteArray {
     }
 }
 
-actual fun isCameraAvailable(): Boolean =
-    AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo ?: "vide") != null
+/**
+ * Refused counts as absent, as it does on Android. Claimed as available, a refused camera sent
+ * viewers an empty stream and a refused microphone promised them sound that was only silence.
+ * Not yet asked counts as present: starting the capture is what raises the prompt.
+ */
+private fun isRefused(mediaType: String): Boolean =
+    AVCaptureDevice.authorizationStatusForMediaType(mediaType).let {
+        it == AVAuthorizationStatusDenied || it == AVAuthorizationStatusRestricted
+    }
 
-actual fun isMicrophoneAvailable(): Boolean = true
+actual fun isCameraAvailable(): Boolean {
+    val video = AVMediaTypeVideo ?: "vide"
+    return !isRefused(video) && AVCaptureDevice.defaultDeviceWithMediaType(video) != null
+}
+
+actual fun isMicrophoneAvailable(): Boolean = !isRefused(AVMediaTypeAudio ?: "soun")
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun hasMultipleCameras(): Boolean {

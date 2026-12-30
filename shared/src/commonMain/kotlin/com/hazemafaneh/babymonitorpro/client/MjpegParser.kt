@@ -188,10 +188,16 @@ class MjpegParser(boundary: String = "frame") {
         ?.substringAfter(':')
         ?.trim()
         ?.toIntOrNull()
+        // Nonsense here would either throw or have the parser wait forever for a frame that
+        // size. Without it the next boundary ends the frame, which is the documented fallback.
+        ?.takeIf { it in 0..MAX_FRAME_BYTES }
 
     private companion object {
         /** One 720p frame at the stream's quality, with room to spare; grows if it must. */
         const val INITIAL_CAPACITY = 256 * 1024
+
+        /** Far above any 720p JPEG. */
+        const val MAX_FRAME_BYTES = 16 * 1024 * 1024
 
         const val CR: Byte = 13
         const val LF: Byte = 10
@@ -257,7 +263,10 @@ class MjpegParser(boundary: String = "frame") {
             if (markerAt + 3 >= size) return null
             val length = ((data[markerAt + 2].toInt() and 0xFF) shl 8) or
                 (data[markerAt + 3].toInt() and 0xFF)
-            return if (length < 2) null else length
+            // The length counts its own two bytes, so less than that is damage. Stepping over
+            // it lets the scan reach the next marker; reporting "not enough bytes yet" made
+            // the parser wait for more, for ever, with the buffer growing behind it.
+            return length.coerceAtLeast(2)
         }
 
         /** Searches the first [size] bytes of [haystack]; anything past that is stale. */

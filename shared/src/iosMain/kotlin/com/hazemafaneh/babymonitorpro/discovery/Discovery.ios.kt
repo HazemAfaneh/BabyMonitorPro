@@ -18,6 +18,8 @@ import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
 import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /**
  * Bonjour through NSNetService rather than Network.framework's NWBrowser.
@@ -53,13 +55,18 @@ private class IosAdvertiser : CameraAdvertiser {
             Bmp.TXT_VERSION to Bmp.PROTOCOL_VERSION.toString().toNSData(),
         )
         published.setTXTRecordData(NSNetService.dataFromTXTRecordDictionary(txt))
-        published.publish()
+        // On the main queue. NSNetService works off the run loop of the thread that publishes
+        // it, and a restart — a viewer changing the picture size, the "try another port"
+        // button — arrives on a background thread that has none: the camera came back up and
+        // was never announced again.
         service = published
+        dispatch_async(dispatch_get_main_queue()) { published.publish() }
     }
 
     override fun stop() {
-        service?.stop()
+        val current = service ?: return
         service = null
+        dispatch_async(dispatch_get_main_queue()) { current.stop() }
     }
 }
 
@@ -71,6 +78,9 @@ private class IosBrowser : CameraBrowser {
     // Strong references: NSNetService drops resolution the moment nothing retains it.
     private val pending = mutableListOf<NSNetService>()
     private val browser = NSNetServiceBrowser()
+
+    /** Service name to endpoint id; see the Android browser for why the names can differ. */
+    private val resolvedIds = mutableMapOf<String, String>()
 
     private val delegate = object : NSObject(),
         NSNetServiceBrowserDelegateProtocol,
@@ -94,7 +104,8 @@ private class IosBrowser : CameraBrowser {
             moreComing: Boolean,
         ) {
             val name = didRemoveService.name
-            _cameras.update { list -> list.filterNot { it.name == name } }
+            val gone = resolvedIds.remove(name)
+            _cameras.update { list -> list.filterNot { it.id == gone || it.name == name } }
             pending.remove(didRemoveService)
         }
 
@@ -109,6 +120,7 @@ private class IosBrowser : CameraBrowser {
                 port = sender.port.toInt(),
                 source = CameraEndpoint.Source.MDNS,
             )
+            resolvedIds[sender.name] = endpoint.id
             _cameras.update { list -> list.filterNot { it.id == endpoint.id } + endpoint }
         }
 
@@ -126,6 +138,7 @@ private class IosBrowser : CameraBrowser {
     override fun stop() {
         browser.stop()
         pending.clear()
+        resolvedIds.clear()
         _cameras.value = emptyList()
     }
 

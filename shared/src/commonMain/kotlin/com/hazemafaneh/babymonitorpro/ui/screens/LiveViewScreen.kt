@@ -49,10 +49,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -132,8 +135,12 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.timeout
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Chrome-free by design: the video is the interface. Controls surface on tap and fade
@@ -145,8 +152,11 @@ import kotlinx.coroutines.withContext
  *
  * [autoAudio] arrives from a tapped alert notification: the app raised it *because it heard
  * something*, so the parent lands with the sound already on rather than hunting for the
- * control while the reason for the alert passes.
+ * control while the reason for the alert passes. [opened] changes on every opening, because
+ * the screen is reused: a second alert tapped for the camera already showing changes nothing
+ * else, and would otherwise land on whatever the sound happened to be.
  */
+@OptIn(FlowPreview::class)
 @Composable
 fun LiveViewScreen(
     endpoint: CameraEndpoint,
@@ -154,6 +164,7 @@ fun LiveViewScreen(
     night: Boolean = false,
     onNightChanged: (Boolean) -> Unit = {},
     autoAudio: Boolean = false,
+    opened: Int = 0,
 ) {
     // All keyed on the endpoint: the live view is now singleTop, so the same composition is
     // reused when the parent switches cameras. Unkeyed, the new camera inherited the old
@@ -171,6 +182,17 @@ fun LiveViewScreen(
     // "until quiet" undo its own switch-on without ever undoing the parent's: a parent who
     // pressed Sound themselves is listening deliberately, and nothing here may mute that.
     var listeningBecauseOfAlert by remember(endpoint.id) { mutableStateOf(false) }
+    LaunchedEffect(opened) {
+        if (!autoAudio) return@LaunchedEffect
+        audioOn = true
+        listeningBecauseOfAlert = false
+    }
+    // Whether the control channel is delivering, which is a different fact from whether
+    // pictures are. Between them they answer "is this monitor working".
+    var controlUp by remember(endpoint.id) { mutableStateOf(false) }
+    // Counts control reconnects. In the browser this is the only sign the camera went away and
+    // came back: the picture is an <img>, which freezes on its last frame and says nothing.
+    var streamEpoch by remember(endpoint.id) { mutableIntStateOf(0) }
     // Rotation, on this screen only.
     //
     // The camera phone is propped against a cot rail, wedged under a mattress or taped to a
@@ -289,11 +311,15 @@ fun LiveViewScreen(
     // at the app say the same thing. This is also how an alert reaches the Lock Screen: the
     // running session is updated in place rather than a second notification being posted on
     // top of it — see [raiseAlert].
-    LaunchedEffect(status, alert) {
-        liveSessions.updateViewing(
-            statusLabel = status.describe().first,
-            alert = alert?.oneLine,
-        )
+    //
+    // A snapshotFlow, not an effect keyed on the two. Compose stops recomposing while the app
+    // is off the screen, and a keyed effect only restarts when it is recomposed — so the Lock
+    // Screen, which is read precisely when the app is not showing, stopped being updated the
+    // moment it was needed. The same goes for the sound and banner effects below.
+    LaunchedEffect(endpoint.id) {
+        snapshotFlow { status.describe().first to alert?.oneLine }.collect { (label, line) ->
+            liveSessions.updateViewing(statusLabel = label, alert = line)
+        }
     }
 
     // The chrome no longer hides anywhere.
@@ -318,10 +344,21 @@ fun LiveViewScreen(
                 outgoing.emit(ControlMessage.Ping(nowMillis()))
             }
         }
+        // Status arrives every two seconds, and writing the list to disk on each was some
+        // fifteen thousand writes a night to say the same thing.
+        var rememberedAs: String? = null
+        var sessions = 0
         try {
             while (true) {
                 runCatching {
-                    client.control(outgoing).collect { message ->
+                    // A camera that loses power never closes its socket. It answers a ping
+                    // every five seconds, so three missed is a dead link rather than a slow
+                    // one, and the way back is to reconnect.
+                    client.control(outgoing).timeout(CONTROL_SILENCE).collect { message ->
+                        if (!controlUp) {
+                            controlUp = true
+                            if (sessions++ > 0) streamEpoch++
+                        }
                         when (message) {
                             is ControlMessage.Status -> {
                                 cameraStatus = message
@@ -330,19 +367,26 @@ fun LiveViewScreen(
                                 // not worth offering tomorrow, and "Nursery" is a great deal
                                 // easier to recognise than 100.87.4.19 — which is exactly the
                                 // address a tailnet gives you and discovery cannot find.
-                                settings.rememberCamera(
-                                    name = message.deviceName.ifBlank { endpoint.name },
-                                    host = endpoint.host,
-                                    port = endpoint.port,
-                                    atMillis = nowMillis(),
-                                )
+                                val name = message.deviceName.ifBlank { endpoint.name }
+                                if (name != rememberedAs) {
+                                    rememberedAs = name
+                                    settings.rememberCamera(
+                                        name = name,
+                                        host = endpoint.host,
+                                        port = endpoint.port,
+                                        atMillis = nowMillis(),
+                                    )
+                                }
                             }
                             is ControlMessage.Pong ->
                                 latencyMillis = nowMillis() - message.nonce
                             is ControlMessage.MotionEvent -> {
                                 val raised = CameraAlert(
                                     kind = AlertKind.MOTION,
-                                    atMillis = message.atMillis,
+                                    // This device's clock, not the camera's. The parent
+                                    // compares it with the time on this screen, and an old
+                                    // phone kept offline drifts by minutes.
+                                    atMillis = nowMillis(),
                                     magnitude = message.intensity,
                                 )
                                 alert = raised
@@ -361,7 +405,7 @@ fun LiveViewScreen(
                             is ControlMessage.SoundEvent -> {
                                 val raised = CameraAlert(
                                     kind = AlertKind.SOUND,
-                                    atMillis = message.atMillis,
+                                    atMillis = nowMillis(),
                                     magnitude = message.level,
                                 )
                                 alert = raised
@@ -385,11 +429,44 @@ fun LiveViewScreen(
                         }
                     }
                 }
+                controlUp = false
+                latencyMillis = null
                 delay(RECONNECT_DELAY_MILLIS)
             }
         } finally {
             pinger.cancel()
             client.close()
+        }
+    }
+
+    // The alert the camera cannot send: that it has gone.
+    //
+    // Everything else here fails quietly — a chip changes, the picture dims — and a parent who
+    // is asleep sees none of it. Only after the camera has worked once, because a camera that
+    // never answered is being looked at; and only after half a minute, because WiFi blinks.
+    //
+    // Counted in ticks rather than read off the clock: a phone that was suspended for an hour
+    // would otherwise wake up, see an hour of silence and announce a fault that is its own.
+    LaunchedEffect(endpoint.id) {
+        var worked = false
+        var badTicks = 0
+        while (true) {
+            delay(HEALTH_TICK_MILLIS)
+            if (controlUp && status == VideoStatus.LIVE) {
+                worked = true
+                badTicks = 0
+                continue
+            }
+            if (!worked || ++badTicks != HEALTH_BAD_TICKS) continue
+            val lost = CameraAlert(AlertKind.CONNECTION, nowMillis(), magnitude = 0f)
+            alert = lost
+            alertHistory.record(lost)
+            // A parent who has turned both kinds off has asked not to be interrupted at all.
+            raiseAlert(
+                endpoint.named(cameraStatus),
+                lost,
+                settings.motionAlerts || settings.soundAlerts,
+            )
         }
     }
 
@@ -399,8 +476,9 @@ fun LiveViewScreen(
     // over and dismiss it, so a banner that waits to be acknowledged is a banner sitting
     // over the cot all night. Five seconds is long enough to read two short lines.
     // The event stays in the history either way, and in the notification shade.
-    LaunchedEffect(alert) {
-        if (alert != null) {
+    LaunchedEffect(endpoint.id) {
+        snapshotFlow { alert }.collectLatest { shown ->
+            if (shown == null) return@collectLatest
             delay(ALERT_VISIBLE_MILLIS)
             alert = null
             // Belt and braces with [skipDpadFocus] on the banner's action: whatever else may
@@ -413,53 +491,55 @@ fun LiveViewScreen(
 
     // Audio reconnects on its own like the video does: a socket dropped by a roaming phone
     // used to leave sound dead until the parent noticed and toggled it twice.
-    LaunchedEffect(audioOn, endpoint.id) {
+    LaunchedEffect(endpoint.id) {
         val player = audioPlayer
-        if (!audioOn || player == null) {
-            heardLevel = 0f
-            return@LaunchedEffect
-        }
-        // Off the main thread, and this is not a nicety — it is why the app froze.
-        //
-        // A LaunchedEffect body runs on the composition's dispatcher, which on Android is
-        // the UI thread, and `collect` runs its lambda in the *collector's* context. So
-        // every audio chunk was calling AudioTrack.write() on the main thread, and in
-        // MODE_STREAM that call blocks until the track has room — about a tenth of a second,
-        // ten times a second, for as long as the sound was on. The RMS pass over each chunk
-        // was on the main thread too. The UI thread was starved from the moment sound
-        // started: the picture juddered, the remote stopped responding, and Android
-        // eventually killed the app for not answering.
-        //
-        // It was always broken; it only became easy to hit when an alert started turning the
-        // sound on by itself.
-        withContext(Dispatchers.Default) {
-            player.start()
-            try {
-                while (true) {
-                    runCatching {
-                        audioClient.audioChunks().collect { chunk ->
-                            player.write(chunk)
-                            // Measured off the chunks already on their way to the speaker,
-                            // with the same detector the camera runs. It reports what *this*
-                            // device is hearing, which is the honest reading for a rail on
-                            // the far end of a network — and it costs one pass over a buffer
-                            // that has already been decoded and copied.
-                            heardMeter.submit(chunk, nowMillis())
-                            // Snapshot state is safe to write from any thread; Compose
-                            // schedules the recomposition itself.
-                            heardLevel = heardMeter.lastLevel
-                            // The clock "until quiet" runs against. Anything above the floor
-                            // counts as the room still being awake — this is deliberately a
-                            // lower bar than the camera's alert threshold, so a baby who has
-                            // settled to grizzling does not get the speaker cut mid-grizzle.
-                            if (heardMeter.lastLevel >= QUIET_LEVEL) lastLoudAt = nowMillis()
-                        }
-                    }
-                    delay(RECONNECT_DELAY_MILLIS)
-                }
-            } finally {
-                player.stop()
+        snapshotFlow { audioOn }.collectLatest { on ->
+            if (!on || player == null) {
                 heardLevel = 0f
+                return@collectLatest
+            }
+            // Off the main thread, and this is not a nicety — it is why the app froze.
+            //
+            // A LaunchedEffect body runs on the composition's dispatcher, which on Android is
+            // the UI thread, and `collect` runs its lambda in the *collector's* context. So
+            // every audio chunk was calling AudioTrack.write() on the main thread, and in
+            // MODE_STREAM that call blocks until the track has room — about a tenth of a second,
+            // ten times a second, for as long as the sound was on. The RMS pass over each chunk
+            // was on the main thread too. The UI thread was starved from the moment sound
+            // started: the picture juddered, the remote stopped responding, and Android
+            // eventually killed the app for not answering.
+            //
+            // It was always broken; it only became easy to hit when an alert started turning the
+            // sound on by itself.
+            withContext(Dispatchers.Default) {
+                player.start()
+                try {
+                    while (true) {
+                        runCatching {
+                            audioClient.audioChunks().timeout(CONTROL_SILENCE).collect { chunk ->
+                                player.write(chunk)
+                                // Measured off the chunks already on their way to the speaker,
+                                // with the same detector the camera runs. It reports what *this*
+                                // device is hearing, which is the honest reading for a rail on
+                                // the far end of a network — and it costs one pass over a buffer
+                                // that has already been decoded and copied.
+                                heardMeter.submit(chunk, nowMillis())
+                                // Snapshot state is safe to write from any thread; Compose
+                                // schedules the recomposition itself.
+                                heardLevel = heardMeter.lastLevel
+                                // The clock "until quiet" runs against. Anything above the floor
+                                // counts as the room still being awake — this is deliberately a
+                                // lower bar than the camera's alert threshold, so a baby who has
+                                // settled to grizzling does not get the speaker cut mid-grizzle.
+                                if (heardMeter.lastLevel >= QUIET_LEVEL) lastLoudAt = nowMillis()
+                            }
+                        }
+                        delay(RECONNECT_DELAY_MILLIS)
+                    }
+                } finally {
+                    player.stop()
+                    heardLevel = 0f
+                }
             }
         }
     }
@@ -468,15 +548,17 @@ fun LiveViewScreen(
     // has been still for a while. Only ever the sound *this* turned on — [listeningBecauseOfAlert]
     // is cleared the moment the parent touches the control, so a deliberate listen is never
     // cut short.
-    LaunchedEffect(listeningBecauseOfAlert, audioOn) {
-        if (!listeningBecauseOfAlert || !audioOn) return@LaunchedEffect
-        if (settings.listenOnAlert != ListenOnAlert.UNTIL_QUIET) return@LaunchedEffect
-        while (true) {
-            delay(QUIET_CHECK_MILLIS)
-            if (nowMillis() - lastLoudAt < QUIET_FOR_MILLIS) continue
-            audioOn = false
-            listeningBecauseOfAlert = false
-            return@LaunchedEffect
+    LaunchedEffect(endpoint.id) {
+        snapshotFlow { listeningBecauseOfAlert && audioOn }.collectLatest { borrowed ->
+            if (!borrowed) return@collectLatest
+            if (settings.listenOnAlert != ListenOnAlert.UNTIL_QUIET) return@collectLatest
+            while (true) {
+                delay(QUIET_CHECK_MILLIS)
+                if (nowMillis() - lastLoudAt < QUIET_FOR_MILLIS) continue
+                audioOn = false
+                listeningBecauseOfAlert = false
+                return@collectLatest
+            }
         }
     }
 
@@ -566,6 +648,7 @@ fun LiveViewScreen(
             statusTone = status.describe().second,
             suggestRotation = suggestRotation,
             videoIsSeparateLayer = videoIsSeparateLayer,
+            streamEpoch = streamEpoch,
             spin = spin,
             zoom = zoom,
             pan = pan,
@@ -711,6 +794,7 @@ private fun LivePane(
     statusTone: StatusTone,
     suggestRotation: Boolean,
     videoIsSeparateLayer: Boolean,
+    streamEpoch: Int,
     spin: Int,
     zoom: Float,
     pan: Offset,
@@ -766,6 +850,8 @@ private fun LivePane(
             onPanChange(pan + panChange)
         }
 
+        // Native targets reconnect inside the video itself; rebuilding there would only blink.
+        key(if (videoIsSeparateLayer) streamEpoch else 0) {
         MjpegVideo(
             endpoint = endpoint,
             maxFps = maxFps,
@@ -811,6 +897,7 @@ private fun LivePane(
             onError = onError,
             onAspectRatio = onAspectRatio,
         )
+        }
 
         // States with no picture at all say so in words, centred, rather than leaving a
         // black rectangle the parent has to interpret.
@@ -1799,6 +1886,7 @@ private fun SideRail(
                                 imageVector = when (entry.kind) {
                                     AlertKind.SOUND -> BmpIcons.Rattle
                                     AlertKind.MOTION -> BmpIcons.Crib
+                                    AlertKind.CONNECTION -> BmpIcons.House
                                 },
                                 contentDescription = null,
                                 tint = lemon.glyph,
@@ -2193,7 +2281,7 @@ private fun VideoStatus.describe(): Pair<String, StatusTone> = when (this) {
 
 private fun VideoStatus.reason(): String? = when (this) {
     VideoStatus.RECONNECTING ->
-        "The nursery device moved to another access point. Retrying every 2 seconds."
+        "The picture stopped arriving. Retrying on its own."
     VideoStatus.NO_PICTURE ->
         "The camera is answering on the control channel but sending no frames. " +
             "Sound is unaffected."
@@ -2207,7 +2295,7 @@ private fun VideoStatus.reason(): String? = when (this) {
 private fun emptyPictureText(status: VideoStatus, endpoint: CameraEndpoint): String? = when (status) {
     VideoStatus.CONNECTING -> "Reaching ${endpoint.id} on this network."
     VideoStatus.NO_PICTURE -> "No frame for 8 seconds."
-    VideoStatus.FAILED -> "The nursery device closed BabyMonitor Pro."
+    VideoStatus.FAILED -> "The nursery device is not answering."
     else -> null
 }
 
@@ -2323,6 +2411,14 @@ private const val PAN_STEP = 0.2f
 
 private const val STALE_FRAME_ALPHA = 0.3f
 private const val PING_INTERVAL_MILLIS = 5000L
+
+/** Three pings unanswered. */
+private val CONTROL_SILENCE = 15.seconds
+
+/** Six ticks of five seconds: half a minute with nothing arriving. */
+private const val HEALTH_TICK_MILLIS = 5_000L
+private const val HEALTH_BAD_TICKS = 6
+
 /**
  * How quiet counts as quiet, and for how long.
  *

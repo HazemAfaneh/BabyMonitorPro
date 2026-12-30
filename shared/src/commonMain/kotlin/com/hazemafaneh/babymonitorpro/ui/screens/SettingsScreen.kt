@@ -199,6 +199,9 @@ fun SettingsScreen(
     }
     val state by stateFlow.collectAsState()
 
+    // Keyed on the live lens, so a switch made from a viewer shows here too.
+    var useFront by remember(state.usingFrontCamera) { mutableStateOf(settings.useFrontCamera) }
+
     val levelFlow = remember(broadcaster) { broadcaster?.soundLevel ?: MutableStateFlow(0f) }
     val level by levelFlow.collectAsState()
     val motionFlow = remember(broadcaster) { broadcaster?.motionLevel ?: MutableStateFlow(0f) }
@@ -397,7 +400,7 @@ fun SettingsScreen(
                         icon = BmpIcons.Camera,
                         plateFill = tints.sky.fill,
                         plateGlyph = tints.sky.glyph,
-                        label = if (settings.useFrontCamera) "Front camera" else "Back camera",
+                        label = if (useFront) "Front camera" else "Back camera",
                         // Two different silences. A camera that is not running has not failed
                         // — it is simply not this device's job right now — and saying
                         // "sending video" on a device sitting in a drawer would be a lie.
@@ -409,13 +412,13 @@ fun SettingsScreen(
                         divided = true,
                     ) {
                         RowAction(
-                            label = if (settings.useFrontCamera) "Use rear" else "Use front",
+                            label = if (useFront) "Use rear" else "Use front",
                             onClick = {
                                 // Remembered as well as applied. The switch used to live only
                                 // in the running broadcaster, so a parent who set it every
                                 // night was answering the same question every night.
-                                settings.useFrontCamera = !settings.useFrontCamera
-                                deviceName = deviceName // nudge recomposition of the label
+                                useFront = !useFront
+                                settings.useFrontCamera = useFront
                                 if (state.running) broadcaster?.switchCamera()
                             },
                         )
@@ -875,6 +878,7 @@ fun SettingsScreen(
                 videoHeight = settings.videoHeight
                 frameRate = settings.frameRate
                 port = settings.port
+                useFront = settings.useFrontCamera
                 startWithSound = settings.startWithSound
                 listenOnAlert = settings.listenOnAlert
                 motionAlerts = settings.motionAlerts

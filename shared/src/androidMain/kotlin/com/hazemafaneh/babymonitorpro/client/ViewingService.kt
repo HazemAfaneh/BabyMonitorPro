@@ -12,6 +12,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import com.hazemafaneh.babymonitorpro.core.ForegroundServiceGate
+import com.hazemafaneh.babymonitorpro.core.openAppIntent
 
 /**
  * Keeps a watching device watching while the parent is in another app.
@@ -35,8 +37,12 @@ class ViewingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground(intent?.getStringExtra(EXTRA_CAMERA_NAME).orEmpty())
+        if (gate.onForeground()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         holdLocks()
-        // Not sticky, unlike the camera. A restarted viewing service would be watching
+        // Not sticky. A restarted viewing service would be watching
         // nothing — the live view is gone, and the thing to do is stay quiet rather than
         // put a notification back on a phone whose owner closed the app.
         return START_NOT_STICKY
@@ -60,6 +66,7 @@ class ViewingService : Service() {
             .setContentText("Sound and movement alerts are on")
             .setSmallIcon(com.hazemafaneh.babymonitorpro.notify.notificationIcon(this))
             .setOngoing(true)
+            .apply { openAppIntent(this@ViewingService)?.let(::setContentIntent) }
             .build()
 
         runCatching {
@@ -119,6 +126,8 @@ class ViewingService : Service() {
     }
 
     companion object {
+        internal val gate = ForegroundServiceGate(ViewingService::class.java)
+
         const val ACTION_START = "com.hazemafaneh.babymonitorpro.START_WATCHING"
         const val EXTRA_CAMERA_NAME = "camera_name"
         private const val CHANNEL_ID = "watching"

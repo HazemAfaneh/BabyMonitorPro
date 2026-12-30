@@ -15,7 +15,10 @@ import kotlinx.cinterop.value
 import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGBitmapContextCreateImage
 import platform.CoreGraphics.CGColorSpaceCreateDeviceRGB
+import platform.CoreGraphics.CGColorSpaceRelease
+import platform.CoreGraphics.CGContextRelease
 import platform.CoreGraphics.CGImageAlphaInfo
+import platform.CoreGraphics.CGImageRelease
 import platform.Foundation.NSData
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
@@ -44,22 +47,29 @@ actual fun encodeJpeg(argb: IntArray, width: Int, height: Int, quality: Int): By
     }
 
     return rgba.usePinned { pinned ->
+        // Released by hand: the image alone is a copy of every pixel in the frame.
+        val colorSpace = CGColorSpaceCreateDeviceRGB()
         val context = CGBitmapContextCreate(
             data = pinned.addressOf(0),
             width = width.convert(),
             height = height.convert(),
             bitsPerComponent = 8.convert(),
             bytesPerRow = (width * 4).convert(),
-            space = CGColorSpaceCreateDeviceRGB(),
+            space = colorSpace,
             bitmapInfo = CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value,
-        ) ?: return@usePinned null
+        )
+        CGColorSpaceRelease(colorSpace)
+        if (context == null) return@usePinned null
 
-        val cgImage = CGBitmapContextCreateImage(context) ?: return@usePinned null
+        val cgImage = CGBitmapContextCreateImage(context)
+        CGContextRelease(context)
+        if (cgImage == null) return@usePinned null
         val data = UIImageJPEGRepresentation(
             UIImage.imageWithCGImage(cgImage),
             (quality.coerceIn(1, 100) / 100.0),
-        ) ?: return@usePinned null
-        data.toByteArray()
+        )
+        CGImageRelease(cgImage)
+        data?.toByteArray()
     }
 }
 
@@ -87,6 +97,13 @@ actual fun localIpv4Addresses(): List<String> {
     }
     return addresses
 }
+
+/**
+ * The same question asked towards a tailnet as well, by way of Tailscale's own resolver
+ * address. With no VPN up that route is simply the WiFi one, which is already in the list.
+ */
+actual fun allIpv4Addresses(): List<String> =
+    (localIpv4Addresses() + listOfNotNull(localAddressForRoute(TAILNET_PROBE))).distinct()
 
 @OptIn(ExperimentalForeignApi::class)
 private fun localAddressForRoute(target: String): String? {
@@ -140,4 +157,5 @@ private fun hostToNetworkShort(port: Int): UShort =
     (((port and 0xFF) shl 8) or ((port shr 8) and 0xFF)).toUShort()
 
 private const val DISCARD_PORT = 9
+private const val TAILNET_PROBE = "100.100.100.100"
 private val ROUTE_PROBES = listOf("192.168.0.1", "10.0.0.1", "172.16.0.1")

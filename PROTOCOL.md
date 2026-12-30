@@ -33,12 +33,16 @@ confirm a host is a BabyMonitor Pro camera.
   "streaming": true,
   "videoWidth": 1280,
   "videoHeight": 720,
-  "audioSampleRate": 16000
+  "audioSampleRate": 16000,
+  "batteryPercent": 82,
+  "charging": true,
+  "temperatureC": 31.5
 }
 ```
 
 Every field is always present, including ones sitting at their default — a viewer has no
-other way to learn the geometry or the protocol version.
+other way to learn the geometry or the protocol version. Battery and temperature are `-1` where
+the device cannot say.
 
 ---
 
@@ -58,7 +62,9 @@ Content-Length: <n>\r\n
 <n bytes of JPEG>\r\n
 ```
 
-- ~10–15 fps, ~720p, JPEG quality ~70.
+- 12 fps at 720p by default, JPEG quality ~70. Both can be changed; see `SetCameraSettings`.
+- `GET /stream?fps=<n>` asks the camera to send at most `n` frames a second to this viewer,
+  for a connection that is paying for its data.
 - `Content-Length` is authoritative. A decoder must not scan for the next boundary while
   bytes remain, because JPEG payloads can contain the boundary text.
 - The connection stays open until the client drops it. Frames are dropped, never queued,
@@ -108,19 +114,27 @@ older viewer keep working together.
 |---|---|---|
 | `Hello` | `viewerName`, `protocolVersion` | Sent on connect. The camera replies with `Status`. |
 | `SetSensitivity` | `motion` 0–100, `sound` 0–100 | Changes detection thresholds. The camera broadcasts a fresh `Status` to **all** viewers. |
+| `SetCameraSettings` | `motionSensitivity`, `soundSensitivity`, `useFrontCamera`, `torchOn`, `deviceName`, `videoWidth`, `videoHeight`, `frameRate` | Every field optional; absent or null means "leave alone". A new size or rate reopens the camera, and every socket with it, so viewers reconnect. Values are not trusted: rates are clamped to 4–30, unsupported sizes ignored, names cut to 40 characters. |
 | `Ping` | `nonce` | Latency probe. `nonce` is the sender's clock in millis. |
 
 ### Camera → viewer
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `Status` | `deviceName`, `protocolVersion`, `viewerCount`, `streaming`, `audioAvailable`, `motionSensitivity`, `soundSensitivity`, `uptimeMillis` | Sent on connect, on `Hello`, and whenever sensitivity changes. |
+| `Status` | `deviceName`, `protocolVersion`, `viewerCount`, `streaming`, `audioAvailable`, `motionSensitivity`, `soundSensitivity`, `uptimeMillis`, `batteryPercent`, `charging`, `temperatureC`, `usingFrontCamera`, `canSwitchCamera`, `torchOn`, `videoWidth`, `videoHeight`, `frameRate`, `soundLevel`, `motionLevel` | Sent on connect, on `Hello`, whenever a setting changes, and every 2 seconds. Unknown readings are `-1`. |
 | `MotionEvent` | `atMillis`, `intensity` (0–1 changed-pixel ratio) | Motion crossed the threshold. |
 | `SoundEvent` | `atMillis`, `level` (0–1 normalised RMS) | Sound crossed the threshold. |
 | `Pong` | `nonce` | Echo of a `Ping`; the viewer derives round-trip latency from it. |
 
 Both event types are debounced for 3 seconds on the camera, so a single burst of activity
 produces one alert rather than a stream of them.
+
+### Noticing a dead link
+
+A device that loses power or WiFi never closes its sockets. The camera pings each WebSocket
+every 10 seconds and drops a viewer that does not answer within 20. A viewer reconnects after
+15 seconds of silence, and after about 30 seconds without a working picture *and* control
+channel it raises its own "Lost the camera" alert — the one event the camera cannot send.
 
 ---
 
@@ -134,7 +148,8 @@ Motion fires when the changed fraction crosses a sensitivity-derived threshold, 
 `0.20` at sensitivity 0 down to `0.005` at sensitivity 100.
 
 **Sound.** RMS of each PCM chunk, normalised against full scale. Fires above a threshold
-linear from `0.35` at sensitivity 0 down to `0.01` at sensitivity 100.
+falling geometrically from `0.25` at sensitivity 0 to `0.004` at sensitivity 100, because
+loudness is heard in ratios.
 
 Neither classifies anything: no cry detection, no ML. Motion reacts to a kicked-off blanket
 as readily as to a baby sitting up, which is the correct bias for a monitor.

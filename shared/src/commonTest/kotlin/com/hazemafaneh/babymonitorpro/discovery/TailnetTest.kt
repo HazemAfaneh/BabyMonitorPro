@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 class TailnetTest {
 
     @Test
-    fun `a name from the recents list is asked directly, and asked first`() {
+    fun `a name from the recents list is asked directly and asked first`() {
         val candidates = Tailnet.candidates(
             ownAddresses = listOf("100.101.5.9", "192.168.1.32"),
             knownHosts = listOf("nursery.example-tailnet.ts.net", "192.168.1.38"),
@@ -22,7 +22,7 @@ class TailnetTest {
     }
 
     @Test
-    fun `a host from any other VPN is asked too, with nothing tailscale-specific about it`() {
+    fun `a host from any other VPN is asked too with nothing tailscale-specific about it`() {
         val candidates = Tailnet.candidates(
             ownAddresses = listOf("100.101.5.9"),
             knownHosts = listOf("cot-phone.internal"),

@@ -20,8 +20,12 @@ import com.hazemafaneh.babymonitorpro.discovery.createAdvertiser
 import com.hazemafaneh.babymonitorpro.notify.liveSessions
 import com.hazemafaneh.babymonitorpro.protocol.ControlMessage
 import com.hazemafaneh.babymonitorpro.protocol.DeviceInfoResponse
+import com.hazemafaneh.babymonitorpro.store.sanitised
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -35,10 +39,30 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 
 class KtorBroadcaster : Broadcaster {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, failure ->
+            // The last line of defence. An uncaught exception here ends the process on
+            // Android, and a nursery phone that has quietly closed the app is a monitor that
+            // is off with nobody told.
+            println("BabyMonitor: broadcaster fault: $failure")
+        },
+    )
+
+    /**
+     * One start or stop at a time. They arrive from the camera screen, a viewer, the port
+     * check and the retry button, and two interleaved left two cameras open on one socket.
+     */
+    private val lifecycle = Mutex()
+
+    /** Everything that belongs to the running broadcast, and dies with it. */
+    @Volatile
+    private var session: CoroutineScope? = null
 
     // replay = 1 so a viewer that connects mid-stream sees a picture immediately;
     // DROP_OLDEST so one slow viewer can never stall capture.
@@ -83,12 +107,20 @@ class KtorBroadcaster : Broadcaster {
     private var startedAt: Long = 0
 
     /** When a frame last arrived from the camera. The watchdog's only input. */
+    @Volatile
     private var lastFrameAt: Long = 0
+
+    /** The same for the microphone. */
+    @Volatile
+    private var lastAudioAt: Long = 0
+
+    /** Until when movement is assumed to be the camera's own doing. See [ignoreMotionBriefly]. */
+    @Volatile
+    private var ignoreMotionUntil: Long = 0
 
     override var onRemoteSettings: ((ControlMessage.SetCameraSettings) -> Unit)? = null
 
     private val server = BroadcastServer(
-        scope = scope,
         frames = frameFlow.asSharedFlow(),
         audio = audioFlow.asSharedFlow(),
         outbound = eventFlow.asSharedFlow(),
@@ -101,40 +133,45 @@ class KtorBroadcaster : Broadcaster {
         onControlMessage = ::handleControlMessage,
     )
 
+    /**
+     * Runs in the broadcaster's scope and is merely *awaited* by the caller.
+     *
+     * The caller is a screen, and a screen can be left halfway through: cancelled between
+     * opening the camera and binding the port, a start used to leave the camera filming with
+     * nothing in [state] to say so and nothing on screen to stop it.
+     */
     override suspend fun start(config: BroadcastConfig) {
-        stop()
-        this.config = config
+        scope.launch {
+            lifecycle.withLock {
+                // A remote change is persisted, applied here, and then noticed a second time by
+                // the camera screen comparing its settings. The second ask is already true.
+                if (_state.value.running && this@KtorBroadcaster.config == config) return@withLock
+                startLocked(config)
+            }
+        }.join()
+    }
+
+    private suspend fun startLocked(requested: BroadcastConfig) {
+        // A restart keeps the platform session. Dropping and re-raising the foreground service
+        // is not possible while the nursery phone is locked: Android refuses to start a camera
+        // service from the background, so a picture-size change made from the kitchen would
+        // have ended the broadcast rather than restarted it.
+        val restarting = _state.value.running
+        teardown(keepPlatformSession = restarting)
+
+        this.config = requested
         startedAt = nowMillis()
 
-        motionDetector.sensitivity = config.motionSensitivity
-        soundDetector.sensitivity = config.soundSensitivity
+        motionDetector.sensitivity = requested.motionSensitivity
+        soundDetector.sensitivity = requested.soundSensitivity
         motionDetector.reset()
         soundDetector.reset()
 
-        val synthetic = config.useSyntheticVideo || !isCameraAvailable()
-        startVideo(config, synthetic)
-
+        val synthetic = requested.useSyntheticVideo || !isCameraAvailable()
         val micAvailable = isMicrophoneAvailable()
-        if (micAvailable) {
-            audioJob = scope.launch {
-                val controller = MicController(config.audio)
-                mic = controller
-                controller.start()
-                controller.samples.collect { chunk ->
-                    audioFlow.emit(chunk)
-                    inspectForSound(chunk)
-                }
-            }
-        }
 
-        server.start(config.port)
-        advertiser?.start(config.deviceName, config.port)
-        PlatformBroadcastSession.begin(config.deviceName)
-        // Driven from here rather than from the camera screen: the screen is disposed the
-        // moment the parent opens Settings or backgrounds the app, and those are precisely
-        // the moments this surface exists for. The server's lifetime is the honest one.
-        liveSessions.startBroadcasting(config.deviceName)
-
+        // Published before the socket opens: a viewer that reconnects the instant it does is
+        // counted into this state, and publishing afterwards reset that count to zero.
         _state.value = BroadcastState(
             running = true,
             viewerCount = 0,
@@ -142,20 +179,40 @@ class KtorBroadcaster : Broadcaster {
             // pairing a device that will watch from outside the house needs the 100.x
             // address, and it is not an address they can look up anywhere else on the phone.
             addresses = localIpv4Addresses() + allIpv4Addresses().filter(Tailnet::isTailnetAddress),
-            port = config.port,
+            port = requested.port,
             videoActive = true,
             audioActive = micAvailable,
             syntheticVideo = synthetic,
-            usingFrontCamera = config.capture.useFrontCamera,
+            usingFrontCamera = requested.capture.useFrontCamera,
             canSwitchCamera = !synthetic && hasMultipleCameras(),
-            motionSensitivity = config.motionSensitivity,
-            soundSensitivity = config.soundSensitivity,
+            motionSensitivity = requested.motionSensitivity,
+            soundSensitivity = requested.soundSensitivity,
         )
+
+        val opened = runCatching { server.start(requested.port) }
+        if (opened.isFailure) {
+            failOnPort(requested.port)
+            return
+        }
+
+        val running = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        session = running
+
+        lastFrameAt = nowMillis()
+        lastAudioAt = nowMillis()
+        startVideo(running, synthetic)
+        if (micAvailable) startAudio(running, requested)
+
+        advertiser?.start(requested.deviceName, requested.port)
+        if (!restarting) PlatformBroadcastSession.begin(requested.deviceName)
+        // Driven from here rather than from the camera screen: the screen is disposed the
+        // moment the parent opens Settings or backgrounds the app, and those are precisely
+        // the moments this surface exists for. The server's lifetime is the honest one.
+        liveSessions.startBroadcasting(requested.deviceName)
         publishBroadcastSession()
 
-        scope.launch { verifyListening(config) }
-        lastFrameAt = nowMillis()
-        watchCapture(config, synthetic)
+        running.launch { verifyListening(running, requested) }
+        watchCapture(running, requested, synthetic, micAvailable)
 
         // A status every couple of seconds while broadcasting.
         //
@@ -164,10 +221,9 @@ class KtorBroadcaster : Broadcaster {
         // sliders draw their marks from. Two seconds is slow enough to be invisible on the
         // wire (one small JSON object per viewer) and quick enough that a mark moves while a
         // parent is watching the room it describes.
-        scope.launch {
+        running.launch {
             while (true) {
                 delay(LEVEL_BROADCAST_MILLIS)
-                if (!_state.value.running) continue
                 eventFlow.tryEmit(currentStatus())
             }
         }
@@ -185,61 +241,126 @@ class KtorBroadcaster : Broadcaster {
      *
      * So the pipeline is restartable, and [watchCapture] restarts it.
      */
-    private fun startVideo(config: BroadcastConfig, synthetic: Boolean) {
-        videoJob = scope.launch {
-            val source = if (synthetic) {
-                SyntheticVideoSource(config.capture).frames
-            } else {
-                val controller = CameraController(config.capture)
-                camera = controller
-                controller.start()
-                controller.frames
-            }
-            source.collect { jpeg ->
-                lastFrameAt = nowMillis()
-                frameFlow.emit(jpeg)
-                inspectForMotion(jpeg)
+    private fun startVideo(session: CoroutineScope, synthetic: Boolean) {
+        // The live config, not the one the broadcast began with: a camera reopened by the
+        // watchdog must come back on the lens the parent has since switched to.
+        val capture = config?.capture ?: return
+        videoJob = session.launch {
+            guarded("camera") {
+                val source = if (synthetic) {
+                    SyntheticVideoSource(capture).frames
+                } else {
+                    val controller = CameraController(capture)
+                    camera = controller
+                    controller.start()
+                    if (_state.value.torchOn) controller.setTorch(true)
+                    controller.frames
+                }
+                var settled = false
+                source.collect { jpeg ->
+                    if (!settled) {
+                        settled = true
+                        ignoreMotionBriefly()
+                    }
+                    lastFrameAt = nowMillis()
+                    frameFlow.emit(jpeg)
+                    inspectForMotion(jpeg)
+                }
             }
         }
     }
 
+    private fun startAudio(session: CoroutineScope, config: BroadcastConfig) {
+        audioJob = session.launch {
+            guarded("microphone") {
+                val controller = MicController(config.audio)
+                mic = controller
+                controller.start()
+                controller.samples.collect { chunk ->
+                    lastAudioAt = nowMillis()
+                    if (!_state.value.audioActive) {
+                        _state.update { it.copy(audioActive = true) }
+                        eventFlow.tryEmit(currentStatus())
+                    }
+                    audioFlow.emit(chunk)
+                    inspectForSound(chunk)
+                }
+            }
+        }
+    }
+
+    /** A capture failure is logged and left for the watchdog; it must never end the process. */
+    private suspend fun guarded(what: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            println("BabyMonitor: $what stopped: $failure")
+        }
+    }
+
     /**
-     * Notices a camera that has stopped producing and opens it again.
+     * Notices a camera or a microphone that has stopped producing and opens it again.
      *
-     * Frames stopping is not an error anyone reports — the flow just goes quiet — so the only
+     * Capture stopping is not an error anyone reports — the flow just goes quiet — so the only
      * way to know is to watch the clock. [CAPTURE_STALL_MILLIS] is several times the slowest
      * frame interval the app offers, so a merely slow camera is never restarted; only a dead
-     * one is.
+     * one is. The microphone needs the same care: a phone call takes it away, and a monitor
+     * that is silent because it is deaf sounds exactly like a sleeping baby.
      *
      * Restarting means tearing the controller down and building a new one, because a
      * disconnected CameraX session cannot be revived — rebinding to the same instance gets the
      * same closed device back.
+     *
+     * Lives in the session's scope, so it ends with the broadcast it belongs to. It used to
+     * outlive it: every restart left another watchdog behind, each holding the settings of the
+     * broadcast that made it and each ready to open the camera with them.
      */
-    private fun watchCapture(config: BroadcastConfig, synthetic: Boolean) {
-        scope.launch {
+    private fun watchCapture(
+        session: CoroutineScope,
+        config: BroadcastConfig,
+        synthetic: Boolean,
+        micAvailable: Boolean,
+    ) {
+        session.launch {
             while (true) {
                 delay(CAPTURE_CHECK_MILLIS)
-                val state = _state.value
-                if (!state.running || !state.videoActive) continue
-                if (nowMillis() - lastFrameAt < CAPTURE_STALL_MILLIS) continue
 
-                videoJob?.cancelAndJoin()
-                camera?.stop()
-                camera = null
-                // Marked before the restart, so a camera that takes a moment to open is not
-                // immediately declared stalled again.
-                lastFrameAt = nowMillis()
-                startVideo(config, synthetic)
+                if (nowMillis() - lastFrameAt >= CAPTURE_STALL_MILLIS) {
+                    videoJob?.cancelAndJoin()
+                    guarded("camera") { camera?.stop() }
+                    camera = null
+                    // Marked before the restart, so a camera that takes a moment to open is
+                    // not immediately declared stalled again.
+                    lastFrameAt = nowMillis()
+                    startVideo(session, synthetic)
+                }
+
+                if (micAvailable && nowMillis() - lastAudioAt >= CAPTURE_STALL_MILLIS) {
+                    // Said out loud: viewers read this and stop promising sound.
+                    _soundLevel.value = 0f
+                    if (_state.value.audioActive) {
+                        _state.update { it.copy(audioActive = false) }
+                        eventFlow.tryEmit(currentStatus())
+                    }
+                    audioJob?.cancelAndJoin()
+                    guarded("microphone") { mic?.stop() }
+                    mic = null
+                    lastAudioAt = nowMillis()
+                    startAudio(session, config)
+                }
             }
         }
     }
 
     /**
-     * CIO binds on the engine's own coroutine, so `start()` returning is not evidence that
-     * anything is listening. Without this the camera screen prints a pairing address and a
-     * QR code for a port that refuses every connection, and the viewer takes the blame.
+     * A refused port normally throws out of `server.start`, but the engine finishes coming up on
+     * its own coroutine, so `start()` returning is not proof that anything answers. Without this
+     * the camera screen prints a pairing address and a QR code for a port that refuses every
+     * connection, and the viewer takes the blame.
      */
-    private suspend fun verifyListening(config: BroadcastConfig) {
+    private suspend fun verifyListening(session: CoroutineScope, config: BroadcastConfig) {
         val endpoint = CameraEndpoint(name = config.deviceName, host = LOOPBACK, port = config.port)
         val probe = ViewerClient(endpoint)
         try {
@@ -248,48 +369,70 @@ class KtorBroadcaster : Broadcaster {
                 if (runCatching { probe.fetchInfo() }.isSuccess) return
                 delay(SELF_CHECK_RETRY_MILLIS)
             }
-            // Torn all the way down rather than left half-up. The capture pipeline was
-            // running the whole time this probe was failing, so leaving it there burns the
-            // camera and the battery to feed a socket nothing can reach — and the pairing
-            // card would still be printing an address that only ever refuses.
-            teardown()
-            _state.value = BroadcastState(
-                port = config.port,
-                portUnavailable = true,
-                lastError = "Port ${config.port} is already in use on this device.",
-            )
-            liveSessions.stopBroadcasting()
+            // From the outer scope, because this coroutine belongs to the session it is about
+            // to end — and only if that session is still the current one. A probe left over
+            // from an earlier start must not take a later, healthy broadcast down.
+            scope.launch {
+                lifecycle.withLock {
+                    if (this@KtorBroadcaster.session === session) failOnPort(config.port)
+                }
+            }
         } finally {
             probe.close()
         }
     }
 
-    override suspend fun stop() {
+    /**
+     * Torn all the way down rather than left half-up: a capture pipeline feeding a socket
+     * nothing can reach burns the camera and the battery, and the pairing card would still be
+     * printing an address that only ever refuses.
+     */
+    private suspend fun failOnPort(port: Int) {
         teardown()
-        _state.value = BroadcastState(running = false)
+        _state.value = BroadcastState(
+            port = port,
+            portUnavailable = true,
+            lastError = "Port $port is already in use on this device.",
+        )
         liveSessions.stopBroadcasting()
+    }
+
+    override suspend fun stop() {
+        scope.launch {
+            lifecycle.withLock {
+                teardown()
+                _state.value = BroadcastState(running = false)
+                liveSessions.stopBroadcasting()
+            }
+        }.join()
     }
 
     /**
      * Everything [stop] does except resetting the state, so the port-conflict path can tear
      * the pipeline down and then publish a fault instead of a blank slate.
      */
-    private suspend fun teardown() {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun teardown(keepPlatformSession: Boolean = false) {
         // A meter left holding the last level a stopped microphone heard is a meter that
         // says the room is noisy when nothing is listening to it.
         _soundLevel.value = 0f
         _motionLevel.value = 0f
-        videoJob?.cancelAndJoin()
-        audioJob?.cancelAndJoin()
+        // The whole session at once — capture, watchdog, status ticker and port check — so
+        // nothing from this broadcast can reopen the camera after it has been closed.
+        session?.coroutineContext?.get(Job)?.cancelAndJoin()
+        session = null
         videoJob = null
         audioJob = null
-        camera?.stop()
-        mic?.stop()
+        guarded("camera") { camera?.stop() }
+        guarded("microphone") { mic?.stop() }
         camera = null
         mic = null
         advertiser?.stop()
         server.stop()
-        PlatformBroadcastSession.end()
+        // The replayed frame is the last thing the *previous* broadcast saw. Handed to the
+        // first viewer of the next one, it is an old picture presented as a live one.
+        frameFlow.resetReplayCache()
+        if (!keepPlatformSession) PlatformBroadcastSession.end()
     }
 
     override fun requestStop() {
@@ -307,6 +450,11 @@ class KtorBroadcaster : Broadcaster {
     override fun setSensitivity(motion: Int, sound: Int) {
         motionDetector.sensitivity = motion
         soundDetector.sensitivity = sound
+        // Kept in the config too, or the next restart quietly puts the old thresholds back.
+        config = config?.copy(
+            motionSensitivity = motion.coerceIn(0, 100),
+            soundSensitivity = sound.coerceIn(0, 100),
+        )
         _state.update {
             it.copy(
                 motionSensitivity = motion.coerceIn(0, 100),
@@ -319,14 +467,19 @@ class KtorBroadcaster : Broadcaster {
 
     override fun switchCamera() {
         val controller = camera ?: return
+        ignoreMotionBriefly()
         controller.switchCamera()
         // The controller owns the lens; mirroring the flag here keeps the UI honest
         // without widening the expect class.
-        _state.update { it.copy(usingFrontCamera = !it.usingFrontCamera) }
+        _state.update { it.copy(usingFrontCamera = !it.usingFrontCamera, torchOn = false) }
+        config = config?.let {
+            it.copy(capture = it.capture.copy(useFrontCamera = _state.value.usingFrontCamera))
+        }
         eventFlow.tryEmit(currentStatus())
     }
 
     override fun setTorch(enabled: Boolean) {
+        ignoreMotionBriefly()
         camera?.setTorch(enabled)
         // Mirrored into the state so a viewer's torch switch shows what the room is actually
         // doing rather than what it last asked for.
@@ -355,8 +508,25 @@ class KtorBroadcaster : Broadcaster {
         )
     }
 
+    /**
+     * Opening the camera, flipping the lens and lighting the torch all change every pixel at
+     * once, and none of them is the baby. Without this each one told every viewer there was a
+     * lot of movement in the nursery.
+     */
+    private fun ignoreMotionBriefly() {
+        ignoreMotionUntil = nowMillis() + MOTION_SETTLE_MILLIS
+    }
+
     private fun inspectForMotion(jpeg: ByteArray) {
         val gray = downscaleToGray(jpeg, DETECT_WIDTH, DETECT_HEIGHT) ?: return
+        if (nowMillis() < ignoreMotionUntil) {
+            // Keep the reference frame current without judging it: the change being skipped
+            // is one the app made itself.
+            motionDetector.reset()
+            motionDetector.submit(gray, nowMillis())
+            _motionLevel.value = 0f
+            return
+        }
         val fired = motionDetector.submit(gray, nowMillis())
         // Published on every frame, not only on a firing one — the readings that did *not*
         // raise an alert are exactly the ones a parent is setting the threshold against.
@@ -407,8 +577,11 @@ class KtorBroadcaster : Broadcaster {
      * Every path ends in a fresh Status to *all* viewers, because two parents watching the
      * same cot must not disagree about which way the lens is pointing.
      */
-    private fun applyRemoteSettings(message: ControlMessage.SetCameraSettings) {
-        val current = config ?: return
+    private fun applyRemoteSettings(received: ControlMessage.SetCameraSettings) {
+        if (config == null) return
+        // Any device on the WiFi can send this, so nothing in it is trusted as a number: a
+        // frame rate of zero is a division by zero in the capture loop.
+        val message = received.sanitised()
 
         // Persisted before it is applied, so a change survives the restart that some of these
         // require — and so this device's own settings screen agrees with what the parent just
@@ -424,19 +597,17 @@ class KtorBroadcaster : Broadcaster {
         message.useFrontCamera?.let { wanted ->
             if (wanted != _state.value.usingFrontCamera) switchCamera()
         }
-        message.torchOn?.let { wanted ->
-            setTorch(wanted)
-            _state.update { it.copy(torchOn = wanted) }
-        }
+        message.torchOn?.let(::setTorch)
 
-        val renamed = message.deviceName?.takeIf { it.isNotBlank() && it != current.deviceName }
+        // Read after the changes above, which update it: restarting from an earlier copy would
+        // undo the very thresholds this message just set.
+        val current = config ?: return
+        val renamed = message.deviceName?.takeIf { it != current.deviceName }
         val capture = current.capture
         val geometry = capture.copy(
             width = message.videoWidth ?: capture.width,
             height = message.videoHeight ?: capture.height,
             fps = message.frameRate ?: capture.fps,
-            // Keep whichever lens is live now, not the one the config was built with.
-            useFrontCamera = _state.value.usingFrontCamera,
         )
 
         if (geometry != capture || renamed != null) {
@@ -514,6 +685,9 @@ class KtorBroadcaster : Broadcaster {
          */
         const val CAPTURE_STALL_MILLIS = 6_000L
         const val CAPTURE_CHECK_MILLIS = 2_000L
+
+        /** Long enough for a lens to open and its exposure to settle. */
+        const val MOTION_SETTLE_MILLIS = 2_000L
     }
 }
 

@@ -78,13 +78,17 @@ private class NsdAdvertiser(private val manager: NsdManager) : CameraAdvertiser 
 
     override fun start(deviceName: String, port: Int) {
         stop()
-        val info = NsdServiceInfo().apply {
-            serviceName = deviceName.ifBlank { "BabyMonitor Pro" }
-            serviceType = Bmp.SERVICE_TYPE
-            setPort(port)
-            setAttribute(Bmp.TXT_NAME, deviceName)
-            setAttribute(Bmp.TXT_VERSION, Bmp.PROTOCOL_VERSION.toString())
-        }
+        // Attributes are length-checked and throw. A camera that cannot be discovered can still
+        // be reached by its address, so a name mDNS dislikes must not stop the broadcast.
+        val info = runCatching {
+            NsdServiceInfo().apply {
+                serviceName = deviceName.ifBlank { "BabyMonitor Pro" }
+                serviceType = Bmp.SERVICE_TYPE
+                setPort(port)
+                setAttribute(Bmp.TXT_NAME, deviceName)
+                setAttribute(Bmp.TXT_VERSION, Bmp.PROTOCOL_VERSION.toString())
+            }
+        }.getOrNull() ?: return
 
         val registration = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) = Unit
@@ -129,6 +133,13 @@ private class NsdBrowser(private val manager: NsdManager) : CameraBrowser {
     private val pending = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
 
+    /**
+     * Service name to endpoint id. The two names differ whenever a household has two cameras
+     * called the same thing — mDNS renames the second "Nursery (2)" while its TXT record still
+     * says "Nursery" — and a removal only ever carries the service's.
+     */
+    private val resolvedIds = mutableMapOf<String, String>()
+
     override fun start() {
         stop()
         val discovery = object : NsdManager.DiscoveryListener {
@@ -142,7 +153,10 @@ private class NsdBrowser(private val manager: NsdManager) : CameraBrowser {
             }
 
             override fun onServiceLost(info: NsdServiceInfo) {
-                _cameras.update { list -> list.filter { it.name != info.serviceName } }
+                val gone = synchronized(pending) { resolvedIds.remove(info.serviceName) }
+                _cameras.update { list ->
+                    list.filter { it.id != gone && it.name != info.serviceName }
+                }
             }
         }
         listener = discovery
@@ -161,6 +175,7 @@ private class NsdBrowser(private val manager: NsdManager) : CameraBrowser {
         listener = null
         synchronized(pending) {
             pending.clear()
+            resolvedIds.clear()
             resolving = false
         }
         _cameras.value = emptyList()
@@ -222,6 +237,9 @@ private class NsdBrowser(private val manager: NsdManager) : CameraBrowser {
             port = resolved.port,
             source = CameraEndpoint.Source.MDNS,
         )
+        resolved.serviceName?.let { service ->
+            synchronized(pending) { resolvedIds[service] = endpoint.id }
+        }
         _cameras.update { list ->
             list.filterNot { it.id == endpoint.id } + endpoint
         }

@@ -100,6 +100,11 @@ class ViewerClient(
             }
         }
     }
+        // Half a second, then the oldest goes. The speaker drains at exactly the rate the
+        // microphone fills, so audio queued by one network hiccup is never caught up on: the
+        // default buffer let a single stall leave the sound six seconds behind the picture
+        // for the rest of the night.
+        .buffer(capacity = AUDIO_BACKLOG_CHUNKS, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
      * Opens `/control` and pumps both directions: messages from the camera are emitted,
@@ -140,6 +145,8 @@ class ViewerClient(
          * arrived in seven pieces, and each piece was another pass through the parser.
          */
         const val READ_BUFFER = 128 * 1024
+
+        const val AUDIO_BACKLOG_CHUNKS = 5
     }
 }
 

@@ -6,7 +6,9 @@ import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
 import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGColorSpaceCreateDeviceGray
+import platform.CoreGraphics.CGColorSpaceRelease
 import platform.CoreGraphics.CGContextDrawImage
+import platform.CoreGraphics.CGContextRelease
 import platform.CoreGraphics.CGImageAlphaInfo
 import platform.CoreGraphics.CGImageRelease
 import platform.CoreGraphics.CGRectMake
@@ -31,21 +33,29 @@ actual fun downscaleToGray(jpeg: ByteArray, width: Int, height: Int): ByteArray?
         val output = ByteArray(width * height)
         val drawn = output.usePinned { pinned ->
             // One byte per pixel, no alpha: CoreGraphics does the greyscale conversion.
+            //
+            // Both Core Graphics objects are released by hand. Kotlin/Native does not manage
+            // them, and this runs on every captured frame — a night at 12 fps is half a
+            // million contexts, on the phone that has to survive until morning.
+            val colorSpace = CGColorSpaceCreateDeviceGray()
             val context = CGBitmapContextCreate(
                 data = pinned.addressOf(0),
                 width = width.convert(),
                 height = height.convert(),
                 bitsPerComponent = 8.convert(),
                 bytesPerRow = width.convert(),
-                space = CGColorSpaceCreateDeviceGray(),
+                space = colorSpace,
                 bitmapInfo = CGImageAlphaInfo.kCGImageAlphaNone.value,
-            ) ?: return@usePinned false
+            )
+            CGColorSpaceRelease(colorSpace)
+            if (context == null) return@usePinned false
 
             CGContextDrawImage(
                 context,
                 CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()),
                 image,
             )
+            CGContextRelease(context)
             true
         }
         return if (drawn) output else null

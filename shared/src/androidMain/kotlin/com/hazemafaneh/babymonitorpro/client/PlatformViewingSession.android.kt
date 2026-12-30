@@ -1,8 +1,6 @@
 package com.hazemafaneh.babymonitorpro.client
 
 import android.content.Intent
-import android.os.Build
-import androidx.core.content.ContextCompat
 import com.hazemafaneh.babymonitorpro.core.AndroidPlatformContext
 
 actual object PlatformViewingSession {
@@ -13,15 +11,11 @@ actual object PlatformViewingSession {
             action = ViewingService.ACTION_START
             putExtra(ViewingService.EXTRA_CAMERA_NAME, cameraName)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ContextCompat.startForegroundService(context, intent)
-        } else {
-            context.startService(intent)
-        }
+        ViewingService.gate.start(context, intent)
     }
 
     actual fun end() {
         val context = AndroidPlatformContext.applicationContext ?: return
-        context.stopService(Intent(context, ViewingService::class.java))
+        ViewingService.gate.stop(context)
     }
 }

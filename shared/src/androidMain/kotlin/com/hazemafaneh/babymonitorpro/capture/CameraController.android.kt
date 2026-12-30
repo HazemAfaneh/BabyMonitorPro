@@ -29,7 +29,6 @@ import com.hazemafaneh.babymonitorpro.core.CaptureConfig
 import com.hazemafaneh.babymonitorpro.core.nowMillis
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
-import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -121,7 +120,9 @@ actual class CameraController actual constructor(private val config: CaptureConf
     actual suspend fun stop() {
         withContext(Dispatchers.Main) {
             orientationListener.disable()
-            provider?.unbindAll()
+            // Only this controller's own use case: the provider is shared by the process, and
+            // the pairing scanner binds to it too.
+            analysis?.let { provider?.unbind(it) }
             lifecycleOwner.markDestroyed()
             provider = null
             camera = null
@@ -138,7 +139,9 @@ actual class CameraController actual constructor(private val config: CaptureConf
             CameraSelector.LENS_FACING_FRONT
         }
         ContextCompat.getMainExecutor(context).execute {
-            cameraProvider.unbindAll()
+            // Stopped in the moment between the tap and this running.
+            if (provider == null) return@execute
+            analysis?.let { cameraProvider.unbind(it) }
             bind(cameraProvider)
         }
     }
@@ -246,7 +249,9 @@ actual class CameraController actual constructor(private val config: CaptureConf
         suspendCancellableCoroutine { continuation ->
             val future = ProcessCameraProvider.getInstance(context)
             future.addListener(
-                { continuation.resume(future.get()) },
+                // The provider can fail to initialise, and this runs on the main thread, where
+                // an uncaught throw closes the app.
+                { continuation.resumeWith(runCatching { future.get() }) },
                 ContextCompat.getMainExecutor(context),
             )
         }
@@ -265,6 +270,9 @@ actual class CameraController actual constructor(private val config: CaptureConf
         }
 
         fun markDestroyed() {
+            // Stopped before it ever started. The registry throws on that transition, and
+            // there is nothing bound to it to tear down.
+            if (registry.currentState == Lifecycle.State.INITIALIZED) return
             registry.currentState = Lifecycle.State.DESTROYED
         }
     }
@@ -294,23 +302,29 @@ actual class MicController actual constructor(private val config: AudioConfig) {
                     AudioFormat.ENCODING_PCM_16BIT,
                 )
                 @Suppress("MissingPermission")
-                AudioRecord(
+                val opened = AudioRecord(
                     MediaRecorder.AudioSource.MIC,
                     config.sampleRate,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     maxOf(minimum, config.chunkBytes * 4),
-                ).apply { startRecording() }
+                )
+                // Released on failure: the watchdog tries again every few seconds, and a
+                // recorder leaked each time runs the device out of them.
+                runCatching { opened.startRecording() }
+                    .onFailure { opened.release() }
+                    .getOrThrow()
+                opened
             }.getOrNull()
         }
     }
 
     actual suspend fun stop() {
         withContext(Dispatchers.IO) {
-            runCatching {
-                recorder?.stop()
-                recorder?.release()
-            }
+            // Separately: stop() throws on a recorder that never got going, and that must not
+            // be what keeps the microphone held.
+            runCatching { recorder?.stop() }
+            runCatching { recorder?.release() }
             recorder = null
         }
     }

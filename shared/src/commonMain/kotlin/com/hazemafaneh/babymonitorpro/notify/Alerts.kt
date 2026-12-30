@@ -3,8 +3,14 @@ package com.hazemafaneh.babymonitorpro.notify
 import com.hazemafaneh.babymonitorpro.detect.MotionDetector
 import com.hazemafaneh.babymonitorpro.detect.SoundDetector
 
-/** Which detector fired. The two are never phrased alike — see [CameraAlert.headline]. */
-enum class AlertKind { MOTION, SOUND }
+/**
+ * What the alert is about. No two are phrased alike — see [CameraAlert.headline].
+ *
+ * [CONNECTION] is raised by the *viewer*, when a camera it was watching goes away and stays
+ * away. It is the one thing the camera cannot report, and to a parent who is asleep a monitor
+ * that has died is indistinguishable from a quiet night.
+ */
+enum class AlertKind { MOTION, SOUND, CONNECTION }
 
 /**
  * One motion or sound event, with the reading that raised it.
@@ -26,7 +32,7 @@ data class CameraAlert(
     val kind: AlertKind,
     val atMillis: Long,
     /**
-     * Motion: the changed-pixel ratio, 0..1. Sound: normalised RMS, 0..1.
+     * Motion: the changed-pixel ratio, 0..1. Sound: normalised RMS, 0..1. Connection: unused.
      *
      * The same number the camera's detector compared against its threshold, passed through
      * untouched — see `PROTOCOL.md`.
@@ -38,6 +44,7 @@ data class CameraAlert(
         get() = when (kind) {
             AlertKind.MOTION -> "Movement in the nursery"
             AlertKind.SOUND -> "Sound in the nursery"
+            AlertKind.CONNECTION -> "Lost the camera"
         }
 
     /**
@@ -61,6 +68,7 @@ data class CameraAlert(
                 percent >= MIDDLING -> "Quiet but there"
                 else -> "Faint — a murmur or a rustle"
             }
+            AlertKind.CONNECTION -> "Nothing is arriving. Still trying."
         }
 
     /**
@@ -79,6 +87,7 @@ data class CameraAlert(
         get() = when (kind) {
             AlertKind.MOTION -> MotionDetector.levelPercent(magnitude)
             AlertKind.SOUND -> SoundDetector.levelPercent(magnitude)
+            AlertKind.CONNECTION -> 0f
         }
 
     /** Headline and detail as one line, for surfaces that only have one. */

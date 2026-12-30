@@ -108,12 +108,14 @@ fun CameraScreen(
     val broadcaster = koinInject<BroadcasterHolder>().broadcaster
     val window = rememberWindowClass()
 
-    val deviceName = remember { settings.deviceName }
-
     val stateFlow = remember(broadcaster) {
         broadcaster?.state ?: MutableStateFlow(BroadcastState(running = false))
     }
     val state by stateFlow.collectAsState()
+
+    // Read each time rather than remembered: a viewer can rename this camera while the screen
+    // is up, and the stale name would then be compared below and put straight back.
+    val deviceName = settings.deviceName
 
     KeepScreenAwake(enabled = state.running)
 

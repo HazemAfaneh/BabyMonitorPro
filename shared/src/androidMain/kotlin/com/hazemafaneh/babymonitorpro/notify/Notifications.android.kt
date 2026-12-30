@@ -64,6 +64,7 @@ actual fun notifyAlert(endpoint: CameraEndpoint, alert: CameraAlert) {
 private fun notificationId(kind: AlertKind): Int = when (kind) {
     AlertKind.MOTION -> NOTIFICATION_ID_MOTION
     AlertKind.SOUND -> NOTIFICATION_ID_SOUND
+    AlertKind.CONNECTION -> NOTIFICATION_ID_CONNECTION
 }
 
 /**
@@ -99,6 +100,9 @@ private const val CHANNEL_ID = "alerts"
 private const val GROUP_KEY = "bmpro.alerts"
 private const val NOTIFICATION_ID_MOTION = 43
 private const val NOTIFICATION_ID_SOUND = 44
+
+/** 45 is the watching service's own. */
+private const val NOTIFICATION_ID_CONNECTION = 46
 private const val REQUEST_CODE = 43
 
 /**

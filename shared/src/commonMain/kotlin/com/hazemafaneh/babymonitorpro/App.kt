@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.navigation.compose.NavHost
@@ -51,9 +53,16 @@ fun App() {
         // The endpoint being watched is held here rather than encoded into the route:
         // it keeps navigation free of URL escaping for device names.
         var target by remember { mutableStateOf<Watch?>(null) }
+        var opened by remember { mutableIntStateOf(0) }
 
         BabyMonitorTheme(night = night) {
             val navController = rememberNavController()
+
+            // Only from the screen that asked. A double tap on Back used to pop twice, and the
+            // second one took the home screen with it — leaving a blank window and no way out.
+            fun backFrom(route: String) {
+                if (navController.currentDestination?.route == route) navController.popBackStack()
+            }
 
             // A tapped alert notification, or a bmpro:// link handed over by the OS. It can
             // arrive before this composition exists — the tap may be what launched the
@@ -61,7 +70,7 @@ fun App() {
             val pending by DeepLinks.pending.collectAsState()
             LaunchedEffect(pending) {
                 val request = pending ?: return@LaunchedEffect
-                target = Watch(request.endpoint, request.autoAudio)
+                target = Watch(request.endpoint, request.autoAudio, ++opened)
                 DeepLinks.consume()
                 // singleTop, because this is the alarm path and it repeats. Every tapped
                 // alert notification arrives here, and without it each tap pushed a second
@@ -88,7 +97,13 @@ fun App() {
             // top of it. A tapped alert ended up showing the camera list.
             val arrivedByLink = remember { DeepLinks.pending.value != null }
 
+            // Saved, because the back stack is: an activity rebuilt by the system comes back on
+            // the screen it was on, and must not have the startup screen pushed over it.
+            var startupHandled by rememberSaveable { mutableStateOf(false) }
+
             LaunchedEffect(Unit) {
+                if (startupHandled) return@LaunchedEffect
+                startupHandled = true
                 if (arrivedByLink) return@LaunchedEffect
                 when (settings.startupRole) {
                     StartupRole.ASK -> Unit
@@ -107,7 +122,7 @@ fun App() {
                             settings.lastRole = role
                             navController.navigate(
                                 if (role == Role.CAMERA) Routes.CAMERA else Routes.FIND
-                            )
+                            ) { launchSingleTop = true }
                         },
                         // Already home: stopping the broadcast from the Settings tab has
                         // nowhere to navigate to, and popping the only entry would leave an
@@ -123,7 +138,9 @@ fun App() {
                         // No onStop: stopping is a toggle on the screen itself now, and it
                         // leaves the parent where they were rather than throwing them back
                         // to the role picker.
-                        onSettings = { navController.navigate(Routes.CAMERA_SETTINGS) },
+                        onSettings = {
+                            navController.navigate(Routes.CAMERA_SETTINGS) { launchSingleTop = true }
+                        },
                     )
                 }
 
@@ -131,20 +148,20 @@ fun App() {
                     SettingsScreen(
                         night = night,
                         onNightChanged = setNight,
-                        onBack = { navController.popBackStack() },
+                        onBack = { backFrom(Routes.CAMERA_SETTINGS) },
                         // Back to the camera screen, which now shows an idle camera and a
                         // Start button — rather than all the way out to the role picker.
-                        onStop = { navController.popBackStack() },
+                        onStop = { backFrom(Routes.CAMERA_SETTINGS) },
                     )
                 }
 
                 composable(Routes.FIND) {
                     FindCameraScreen(
                         onConnect = { endpoint ->
-                            target = Watch(endpoint, autoAudio = false)
+                            target = Watch(endpoint, autoAudio = false, opened = ++opened)
                             navController.navigate(Routes.LIVE) { launchSingleTop = true }
                         },
-                        onBack = { navController.popBackStack() },
+                        onBack = { backFrom(Routes.FIND) },
                     )
                 }
 
@@ -152,14 +169,15 @@ fun App() {
                     val current = target
                     if (current == null) {
                         // Nothing selected (process restart landed here) — go back.
-                        navController.popBackStack()
+                        LaunchedEffect(Unit) { backFrom(Routes.LIVE) }
                     } else {
                         LiveViewScreen(
                             endpoint = current.endpoint,
                             autoAudio = current.autoAudio,
+                            opened = current.opened,
                             night = night,
                             onNightChanged = setNight,
-                            onBack = { navController.popBackStack() },
+                            onBack = { backFrom(Routes.LIVE) },
                         )
                     }
                 }
@@ -172,4 +190,6 @@ fun App() {
 private data class Watch(
     val endpoint: CameraEndpoint,
     val autoAudio: Boolean,
+    /** Counts openings, so a second alert tapped for the same camera is still an event. */
+    val opened: Int,
 )

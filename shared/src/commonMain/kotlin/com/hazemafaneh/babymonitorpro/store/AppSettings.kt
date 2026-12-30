@@ -338,7 +338,12 @@ data class RecentCamera(
     fun encode(): String = listOf(host, port.toString(), lastSeenMillis.toString(), sanitised(name))
         .joinToString("|")
 
-    private fun sanitised(value: String): String = value.replace('|', ' ').trim()
+    private fun sanitised(value: String): String = value
+        // One entry per line, fields split on the pipe: a name containing either would break
+        // the list it is stored in, and the name comes from another device.
+        .map { if (it == '|' || it.isISOControl()) ' ' else it }
+        .joinToString("")
+        .trim()
 
     companion object {
         fun parse(line: String): RecentCamera? {
@@ -381,6 +386,33 @@ val DATA_SAVER_CHOICES: List<Pair<String, Int?>> = listOf(
     "2 fps" to 2,
     "1 fps" to 1,
 )
+
+/**
+ * The same change with anything a camera could not honour removed.
+ *
+ * `/control` is open to every device on the WiFi, so these numbers arrive from strangers as
+ * far as this code knows. A frame rate of zero divides by zero, a size outside the offered
+ * three has no width to go with it, and a name longer than a DNS label makes mDNS
+ * registration throw.
+ */
+fun com.hazemafaneh.babymonitorpro.protocol.ControlMessage.SetCameraSettings.sanitised():
+    com.hazemafaneh.babymonitorpro.protocol.ControlMessage.SetCameraSettings {
+    val size = VIDEO_HEIGHTS.firstOrNull { it.height == videoHeight }
+    return copy(
+        motionSensitivity = motionSensitivity?.coerceIn(0, 100),
+        soundSensitivity = soundSensitivity?.coerceIn(0, 100),
+        deviceName = deviceName
+            ?.filterNot { it.isISOControl() }
+            ?.trim()
+            ?.take(MAX_DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() },
+        videoWidth = size?.width,
+        videoHeight = size?.height,
+        frameRate = frameRate?.coerceIn(4, 30),
+    )
+}
+
+private const val MAX_DEVICE_NAME = 40
 
 /**
  * Writes a viewer's remote change into this device's own settings.

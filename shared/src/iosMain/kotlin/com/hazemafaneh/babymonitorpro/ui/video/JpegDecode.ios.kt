@@ -14,7 +14,9 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGColorSpaceCreateDeviceRGB
+import platform.CoreGraphics.CGColorSpaceRelease
 import platform.CoreGraphics.CGContextDrawImage
+import platform.CoreGraphics.CGContextRelease
 import platform.CoreGraphics.CGImageAlphaInfo
 import platform.CoreGraphics.CGImageGetHeight
 import platform.CoreGraphics.CGImageGetWidth
@@ -39,22 +41,27 @@ actual fun decodeJpegFrame(bytes: ByteArray, maxWidth: Int): ImageBitmap? = runC
 
         val rgba = ByteArray(width * height * 4)
         val drawn = rgba.usePinned { pinned ->
+            // Released by hand, as in downscaleToGray: this runs once per preview frame.
+            val colorSpace = CGColorSpaceCreateDeviceRGB()
             val context = CGBitmapContextCreate(
                 data = pinned.addressOf(0),
                 width = width.convert(),
                 height = height.convert(),
                 bitsPerComponent = 8.convert(),
                 bytesPerRow = (width * 4).convert(),
-                space = CGColorSpaceCreateDeviceRGB(),
+                space = colorSpace,
                 // R, G, B, A in memory order, premultiplied: what Skia calls RGBA_8888 PREMUL.
                 bitmapInfo = CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value or
                     kCGBitmapByteOrder32Big,
-            ) ?: return@usePinned false
+            )
+            CGColorSpaceRelease(colorSpace)
+            if (context == null) return@usePinned false
             CGContextDrawImage(
                 context,
                 CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()),
                 cgImage,
             )
+            CGContextRelease(context)
             true
         }
         if (!drawn) return null

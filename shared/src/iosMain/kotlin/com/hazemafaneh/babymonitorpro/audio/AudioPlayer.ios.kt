@@ -11,6 +11,7 @@ import platform.AVFAudio.AVAudioPlayerNode
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.setActive
+import kotlin.concurrent.AtomicInt
 
 actual fun createAudioPlayer(config: AudioConfig): AudioPlayer? = IosAudioPlayer(config)
 
@@ -34,6 +35,7 @@ private class IosAudioPlayer(private val config: AudioConfig) : AudioPlayer {
     )
 
     private var running = false
+    private var queued = AtomicInt(0)
 
     override fun start() {
         if (running) return
@@ -46,12 +48,25 @@ private class IosAudioPlayer(private val config: AudioConfig) : AudioPlayer {
             engine.prepare()
             if (!engine.startAndReturnError(null)) return
             player.play()
+            // A fresh counter per run: buffers from the last one may still report back.
+            queued = AtomicInt(0)
             running = true
         }
     }
 
     override fun write(pcm: ByteArray) {
         if (!running || pcm.isEmpty()) return
+        // A phone call or a pair of headphones stops the engine underneath us, and nothing
+        // starts it again: the monitor stayed silent for the rest of the night while the app
+        // said the sound was on. Tried on every chunk until the system allows it.
+        if (!engine.running) {
+            if (!engine.startAndReturnError(null)) return
+            player.play()
+        }
+        // Current, not smooth: past a second of backlog the newest chunk is dropped, or one
+        // stall would leave the sound that far behind for good.
+        val queued = queued
+        if (queued.value >= MAX_QUEUED_CHUNKS) return
         val channels = config.channels
         val bytesPerFrame = config.bytesPerSample * channels
         val frames = pcm.size / bytesPerFrame
@@ -70,7 +85,8 @@ private class IosAudioPlayer(private val config: AudioConfig) : AudioPlayer {
                 target[i] = sample.toShort() / FULL_SCALE
             }
         }
-        player.scheduleBuffer(buffer, null)
+        queued.incrementAndGet()
+        player.scheduleBuffer(buffer) { queued.decrementAndGet() }
     }
 
     override fun stop() {
@@ -87,6 +103,7 @@ private class IosAudioPlayer(private val config: AudioConfig) : AudioPlayer {
 
     private companion object {
         const val BYTES_PER_SAMPLE = 2
+        const val MAX_QUEUED_CHUNKS = 10
         const val FULL_SCALE = 32768f
     }
 }

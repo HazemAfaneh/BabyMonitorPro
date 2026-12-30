@@ -15,6 +15,8 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.hazemafaneh.babymonitorpro.core.ForegroundServiceGate
+import com.hazemafaneh.babymonitorpro.core.openAppIntent
 
 /**
  * Keeps the process alive and the camera bound while the phone acting as the camera sits
@@ -29,10 +31,16 @@ class BroadcastService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME).orEmpty()
-        startInForeground(deviceName)
+        startInForeground(intent?.getStringExtra(EXTRA_DEVICE_NAME).orEmpty())
+        if (gate.onForeground()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         holdLocks()
-        return START_STICKY
+        // Not sticky. The broadcast lives in the process, not in here, so a service brought
+        // back by the system after a kill would hold the CPU awake under a notification
+        // saying "is broadcasting" over a camera that is not.
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -104,6 +112,7 @@ class BroadcastService : Service() {
             )
             .setSmallIcon(com.hazemafaneh.babymonitorpro.notify.notificationIcon(this))
             .setOngoing(true)
+            .apply { openAppIntent(this@BroadcastService)?.let(::setContentIntent) }
             .build()
 
         // From API 34 a camera/microphone foreground service whose runtime permission is
@@ -147,6 +156,8 @@ class BroadcastService : Service() {
     }
 
     companion object {
+        internal val gate = ForegroundServiceGate(BroadcastService::class.java)
+
         const val ACTION_START = "com.hazemafaneh.babymonitorpro.START_BROADCAST"
         const val EXTRA_DEVICE_NAME = "device_name"
         private const val CHANNEL_ID = "broadcast"
