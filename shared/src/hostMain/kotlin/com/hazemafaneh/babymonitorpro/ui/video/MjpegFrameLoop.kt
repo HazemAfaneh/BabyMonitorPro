@@ -70,8 +70,12 @@ internal fun MjpegFrameLoop(
                         received++
                         if (render(jpeg)) {
                             drawn++
-                            failures = 0
                             lastDrawnAt = nowMillis()
+                            // Live from the second frame. The camera greets every connection
+                            // with the last frame it has, however old, so one frame proves
+                            // only that the camera answered and not that it can still see.
+                            if (drawn < 2) return@collect
+                            failures = 0
                             onStatus(VideoStatus.LIVE)
                             onError(null)
                             onFrame(nowMillis())
