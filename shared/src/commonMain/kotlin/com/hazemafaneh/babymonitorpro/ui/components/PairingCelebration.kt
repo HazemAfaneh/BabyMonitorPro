@@ -159,7 +159,7 @@ fun PairingCelebration(
                 ) {
                     // The mark this camera has everywhere else, and on its way to the live view.
                     IconPlate(
-                        icon = BmpIcons.Crib,
+                        icon = BmpIcons.Baby,
                         fill = BmpTheme.tints.lemon.fill,
                         contentColor = BmpTheme.tints.lemon.glyph,
                         size = PlateSize.row,

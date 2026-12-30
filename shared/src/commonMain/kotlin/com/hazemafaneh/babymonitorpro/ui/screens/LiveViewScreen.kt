@@ -1055,7 +1055,7 @@ private fun BarIdentity(
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconPlate(
-            icon = BmpIcons.Crib,
+            icon = BmpIcons.Baby,
             fill = BmpTheme.tints.lemon.fill,
             contentColor = BmpTheme.tints.lemon.glyph,
             size = PlateSize.row,
@@ -1556,7 +1556,7 @@ private fun SideRail(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconPlate(
-                icon = BmpIcons.Crib,
+                icon = BmpIcons.Baby,
                 fill = BmpTheme.tints.lemon.fill,
                 contentColor = BmpTheme.tints.lemon.glyph,
                 size = PlateSize.medium,
@@ -1724,7 +1724,7 @@ private fun SideRail(
                                 // parent asks this list is which kind woke them.
                                 imageVector = when (entry.kind) {
                                     AlertKind.SOUND -> BmpIcons.Rattle
-                                    AlertKind.MOTION -> BmpIcons.Crib
+                                    AlertKind.MOTION -> BmpIcons.Baby
                                     AlertKind.CONNECTION -> BmpIcons.House
                                 },
                                 contentDescription = null,

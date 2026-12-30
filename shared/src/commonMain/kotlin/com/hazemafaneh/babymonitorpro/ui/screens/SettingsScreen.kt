@@ -509,7 +509,7 @@ fun SettingsScreen(
                             )
 
                             SettingRow(
-                                icon = BmpIcons.Crib,
+                                icon = BmpIcons.Baby,
                                 plateFill = tints.lemon.fill,
                                 plateGlyph = tints.lemon.glyph,
                                 label = deviceName,
@@ -631,7 +631,7 @@ fun SettingsScreen(
                     // both detectors, so a nursery on a noisy street could not have calm sound and
                     // alert movement — and the two thresholds do not even mean the same thing: one
                     // is a fraction of the frame, the other is loudness.
-                    SectionCard(title = "Movement alerts", icon = BmpIcons.Crib) {
+                    SectionCard(title = "Movement alerts", icon = BmpIcons.Baby) {
                         // What the setting is actually doing, before the control that sets it.
                         // "Sensitivity" means nothing on its own: this says what is being measured,
                         // and — the part that decides whether a parent trusts it — what it cannot do.
@@ -806,7 +806,7 @@ fun SettingsScreen(
 
                             if (supportsNotifications) {
                                 SwitchRow(
-                                    icon = BmpIcons.Crib,
+                                    icon = BmpIcons.Baby,
                                     plateFill = tints.sky.fill,
                                     plateGlyph = tints.sky.glyph,
                                     label = "Movement notifications",

@@ -48,7 +48,7 @@ data class BmpTints(
     /** Privacy card, the paired disc. */
     val leaf: Tint,
     /**
-     * The joy accent — the app mark's plate, and the sound meter's bars below the
+     * The joy accent — the sound meter's bars below the
      * sensitivity mark. Never a state: it is bright by day precisely because it is the one
      * colour in the app that is allowed to mean nothing at all.
      */

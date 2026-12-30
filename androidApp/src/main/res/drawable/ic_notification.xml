@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The status-bar mark: the same cot, as a silhouette.
+  The status-bar mark: the launcher's baby, in line. The same drawing as `BmpIcons.Baby`.
 
   A notification small icon is treated as a mask — Android keeps the alpha and throws the
   colour away — so this is drawn in flat white and left for the system to tint. It is a
@@ -12,12 +12,14 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <group
-        android:scaleX="0.025"
-        android:scaleY="0.025"
-        android:translateY="24">
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M480-80q-69 0-132.5-23T230-168q-14-11-15-28.5t11-29.5q12-12 28.5-12t30.5 11q8 7 17 13t18 11v-117h-80q-33 0-56.5-23.5T160-400v-240q0-66 47-113t113-47h120q17 0 28.5 11.5T480-760v160h240q33 0 56.5 23.5T800-520v120q0 33-23.5 56.5T720-320h-80v117q10-6 19-12t18-13q13-11 30-10t28 12q12 12 11 28.5T732-170q-54 43-118.5 66.5T480-80Zm0-80q20 0 40-2.5t40-7.5v-150H400v150q20 5 40 7.5t40 2.5Z" />
-    </group>
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M5.4,4.4A10.4,10.4 0,0 1,18.6 4.4M5.1,13.2A7.1,7.1 0,0 1,18.9 13.2a1.7,1.7 0,0 1,0 3.3A7.1,7.1 0,0 1,5.1 16.5a1.7,1.7 0,0 1,0 -3.3z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M8,14.3q1.35,1.9 2.7,0M13.3,14.3q1.35,1.9 2.7,0M10.6,17.9q1.4,1.4 2.8,0" />
 </vector>

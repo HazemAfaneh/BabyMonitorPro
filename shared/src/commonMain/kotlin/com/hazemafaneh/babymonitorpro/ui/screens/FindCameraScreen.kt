@@ -678,7 +678,7 @@ private fun DiscoveredRow(
             // Same teddy the camera screen shows for itself. This is the one row in the
             // app a parent taps without reading, and the mark is what they aim at.
             IconPlate(
-                icon = BmpIcons.Crib,
+                icon = BmpIcons.Baby,
                 fill = MaterialTheme.colorScheme.surface,
                 contentColor = if (highlighted) lemon.glyph else MaterialTheme.colorScheme.onSurfaceVariant,
                 size = PlateSize.row,

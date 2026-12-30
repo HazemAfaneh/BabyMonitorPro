@@ -65,7 +65,7 @@ private enum class HomeTab(val label: String, val icon: ImageVector) {
      * It is the tab nobody opens twice, so it neither leads the strip nor takes an equal
      * share of a 393pt phone's width from the two that do.
      */
-    ABOUT("About", BmpIcons.Crib),
+    ABOUT("About", BmpIcons.Baby),
 }
 
 /**

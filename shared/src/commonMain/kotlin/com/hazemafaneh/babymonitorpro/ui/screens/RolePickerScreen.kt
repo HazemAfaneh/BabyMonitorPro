@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.hazemafaneh.babymonitorpro.core.Role
 import com.hazemafaneh.babymonitorpro.core.supportsCameraRole
+import com.hazemafaneh.babymonitorpro.ui.components.AppMark
 import com.hazemafaneh.babymonitorpro.ui.components.IconPlate
 import com.hazemafaneh.babymonitorpro.ui.components.PlateSize
 import com.hazemafaneh.babymonitorpro.ui.icons.BmpIcons
@@ -83,14 +84,7 @@ fun RolePickerScreen(
     ) {
         Column(Modifier.widthIn(max = if (sideBySide) WIDE_MAX_WIDTH else CONTENT_MAX_WIDTH)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // The app mark. The joy accent is spent here and on the sound meter, and
-                // nowhere else — it is the one colour in the app allowed to mean nothing.
-                IconPlate(
-                    icon = BmpIcons.Crib,
-                    fill = tints.joy,
-                    contentColor = BmpTheme.tints.onJoy,
-                    size = PlateSize.large,
-                )
+                AppMark()
                 Spacer(Modifier.width(Space.sm))
                 Text(
                     // One line. It was broken across two on purpose — at 27sp the one-line
