@@ -65,6 +65,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.hazemafaneh.babymonitorpro.notify.hiddenAlertsWarning
+import com.hazemafaneh.babymonitorpro.core.BackgroundAccess
 import com.hazemafaneh.babymonitorpro.ui.components.pressable
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.TimeZone
@@ -624,6 +626,18 @@ fun LiveViewScreen(
 
     val audioAvailable = audioPlayer != null && cameraStatus?.audioAvailable != false
 
+    val hiddenWarning = if (BackgroundAccess.alertsNeedSoundWhenHidden) {
+        hiddenAlertsWarning(
+            alertsWanted = settings.motionAlerts || settings.soundAlerts,
+            soundAvailable = audioAvailable,
+            soundOn = audioOn,
+            soundWillStop = listeningBecauseOfAlert &&
+                settings.listenOnAlert == ListenOnAlert.UNTIL_QUIET,
+        )
+    } else {
+        null
+    }
+
     // Named apart from the video `status` above: one is the connection, this is the camera's
     // own report of itself.
     val remoteStatus = cameraStatus
@@ -657,6 +671,7 @@ fun LiveViewScreen(
             audioOn = audioOn,
             audioAvailable = audioAvailable,
             audioSupported = audioPlayer != null,
+            hiddenWarning = hiddenWarning,
             chromeVisible = chromeAlwaysVisible,
             statusTone = status.describe().second,
             suggestRotation = suggestRotation,
@@ -803,6 +818,7 @@ private fun LivePane(
     audioOn: Boolean,
     audioAvailable: Boolean,
     audioSupported: Boolean,
+    hiddenWarning: String?,
     chromeVisible: Boolean,
     statusTone: StatusTone,
     suggestRotation: Boolean,
@@ -949,6 +965,8 @@ private fun LivePane(
                 // difference between a parent checking the camera and a parent giving up
                 // on the app.
                 audioUnavailable = audioSupported && !audioAvailable,
+                // The alert banner takes this same slot, and what just happened comes first.
+                hiddenWarning = hiddenWarning.takeIf { alert == null },
                 night = night,
                 // The rail owns the moon where there is a rail. Two of them on one screen
                 // is two controls for one boolean.
@@ -1054,6 +1072,7 @@ private fun TopChrome(
     latencyMillis: Long?,
     failure: String?,
     audioUnavailable: Boolean,
+    hiddenWarning: String?,
     night: Boolean,
     showMoon: Boolean,
     onNightChanged: (Boolean) -> Unit,
@@ -1084,6 +1103,8 @@ private fun TopChrome(
             // the sentence the parent needs first.
             val reason = status.reason()
                 ?: failure?.takeIf { status != VideoStatus.LIVE }
+                // Before the plain microphone line, because it says that and what to do.
+                ?: hiddenWarning.takeIf { status == VideoStatus.LIVE }
                 ?: MISSING_MIC.takeIf { audioUnavailable }
             if (reason != null) {
                 Spacer(Modifier.size(Space.xs))

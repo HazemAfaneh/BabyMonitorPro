@@ -12,6 +12,7 @@ actual object BackgroundAccess {
 
 
     actual val isRelevant: Boolean = true
+    actual val alertsNeedSoundWhenHidden: Boolean = false
 
     actual fun isUnrestricted(): Boolean {
         val context = AndroidPlatformContext.applicationContext ?: return false
