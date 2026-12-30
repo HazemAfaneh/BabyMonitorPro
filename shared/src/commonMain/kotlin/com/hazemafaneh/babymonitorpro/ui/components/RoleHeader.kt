@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.components
 
+import androidx.compose.ui.unit.em
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -49,10 +51,17 @@ fun RoleMark(role: Role) {
 }
 
 @Composable
-fun RoleTitle(role: Role, modifier: Modifier = Modifier) {
+fun RoleTitle(
+    role: Role,
+    modifier: Modifier = Modifier,
+    /** Beside buttons, where a small phone with large text leaves it very little room. */
+    shrinks: Boolean = false,
+) {
     Text(
         text = role.title,
-        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp),
+        style = MaterialTheme.typography.titleLarge.copy(fontSize = TITLE, lineHeight = 1.2.em),
+        autoSize = if (shrinks) TextAutoSize.StepBased(TITLE_SMALLEST, TITLE, 1.sp) else null,
+        maxLines = if (shrinks) 3 else Int.MAX_VALUE,
         fontWeight = FontWeight.Bold,
         color = role.tint.content,
         modifier = modifier.shared(Shared.RoleTitle(role)),
@@ -78,17 +87,19 @@ fun RoleHeader(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = HEADER_HEIGHT)
-                .padding(start = Space.md, end = Space.xs, top = Space.xs, bottom = Space.xs),
+                .padding(start = Space.md, end = Space.sm, top = Space.xs, bottom = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RoleMark(role)
             Spacer(Modifier.width(Space.sm))
             // Weighted outside the title, which has to be only as wide as its words: that is
             // the size it travels at.
-            Row(Modifier.weight(1f)) { RoleTitle(role) }
+            Row(Modifier.weight(1f)) { RoleTitle(role, shrinks = true) }
             Row(Modifier.onShared(), verticalAlignment = Alignment.CenterVertically, content = actions)
         }
     }
 }
 
+private val TITLE = 20.sp
+private val TITLE_SMALLEST = 13.sp
 private val HEADER_HEIGHT = 72.dp

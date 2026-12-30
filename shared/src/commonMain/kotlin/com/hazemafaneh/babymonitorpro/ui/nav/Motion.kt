@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.nav
 
+import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.animation.animateBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +79,8 @@ fun CameraEndpoint.sharedName(): Shared = Shared.CameraName(id)
  * Fading both would let the background through half way, as a blink in the middle of the move.
  *
  * [stretches] is for surfaces, which are drawn at every size on the way. Anything with content is
- * scaled instead: a title that wrapped differently at each width would shimmer.
+ * scaled instead: a title that wrapped differently at each width would shimmer. The [Shared.Preview]
+ * is neither: it is cropped to whatever shape it is in, so it can be every shape between the two.
  */
 @Composable
 fun Modifier.shared(key: Shared, stretches: Boolean = false): Modifier {
@@ -92,7 +95,7 @@ fun Modifier.shared(key: Shared, stretches: Boolean = false): Modifier {
             enter = EnterTransition.None,
             exit = fadeOut(tween(LEAVE_MILLIS)),
             boundsTransform = { _, _ -> tween(MOVE_MILLIS, easing = SETTLE) },
-            resizeMode = if (stretches) ResizeMode.RemeasureToBounds else ResizeMode.scaleToBounds(),
+            resizeMode = if (stretches || key == Shared.Preview) ResizeMode.RemeasureToBounds else ResizeMode.scaleToBounds(),
             zIndexInOverlay = if (leaving) layer + ABOVE_ITS_TWIN else layer,
             clipInOverlayDuringTransition = Unclipped,
         )
@@ -122,6 +125,19 @@ fun Modifier.onShared(): Modifier {
             .renderInSharedTransitionScopeOverlay(zIndexInOverlay = CONTENT_LAYER)
             .graphicsLayer { this.alpha = alpha }
     }
+}
+
+/** Set while a screen may be given more or less room without being left. Null: nothing moves. */
+val LocalRoomChange = compositionLocalOf<LookaheadScope?> { null }
+
+/**
+ * For a part of a screen that is somewhere else once another screen opens beside it: goes there,
+ * at the speed the room itself changes, instead of being there from one frame to the next.
+ */
+@Composable
+fun Modifier.movesWithRoom(): Modifier {
+    val scope = LocalRoomChange.current ?: return this
+    return animateBounds(scope, boundsTransform = { _, _ -> tween(MOVE_MILLIS, easing = SETTLE) })
 }
 
 /** True once this screen has finished opening, and from then on. */
@@ -203,8 +219,8 @@ private const val ARRIVE_DELAY_MILLIS = 75
 private const val LAND_MILLIS = 100
 private const val LIFT_MILLIS = 50
 private const val RISE_PX = 48
-private val ARRIVE = fadeIn(tween(ARRIVE_MILLIS, delayMillis = ARRIVE_DELAY_MILLIS))
-private val LEAVE = fadeOut(tween(LEAVE_MILLIS))
+val ARRIVE = fadeIn(tween(ARRIVE_MILLIS, delayMillis = ARRIVE_DELAY_MILLIS))
+val LEAVE = fadeOut(tween(LEAVE_MILLIS))
 
 private const val SURFACE_LAYER = 0f
 private const val CONTENT_LAYER = 1f

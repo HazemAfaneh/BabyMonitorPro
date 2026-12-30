@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.layout.gutter
 import com.hazemafaneh.babymonitorpro.ui.nav.onShared
 import com.hazemafaneh.babymonitorpro.ui.nav.SharedSurface
 import com.hazemafaneh.babymonitorpro.ui.components.tint
@@ -75,10 +76,8 @@ fun RolePickerScreen(
             // strip above it has already taken the inset. Applying it twice pushed the cards
             // a status bar's height below where they belong.
             .verticalScroll(rememberScrollState())
-            // Its own gutter rather than the window's. This screen is a centred column of
-            // two cards with nothing beside them, so it can afford the wider inset that
-            // would cost the camera screen part of its picture.
-            .padding(horizontal = Space.xl),
+            // The window's gutter, so the cards line up with the tabs above them.
+            .padding(horizontal = rememberWindowClass().gutter()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

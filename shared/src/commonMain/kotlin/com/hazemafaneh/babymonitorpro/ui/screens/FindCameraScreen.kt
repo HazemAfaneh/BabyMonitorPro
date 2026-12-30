@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import com.hazemafaneh.babymonitorpro.ui.nav.sharedCard
 import com.hazemafaneh.babymonitorpro.ui.nav.rises
 import com.hazemafaneh.babymonitorpro.ui.nav.onShared
@@ -305,8 +307,9 @@ fun FindCameraScreen(
             DiscoveryCard(
                 meta = when {
                     discoveryImpossible -> "not available here"
-                    searching || localProbing -> "searching…"
-                    onScreen.isEmpty() -> "mDNS · local only"
+                    // Not "searching": the button beside it says that, and it went on saying
+                    // so underneath cameras that had already been found.
+                    onScreen.isEmpty() -> "your WiFi only"
                     onScreen.size == 1 -> "1 found"
                     else -> "${onScreen.size} found"
                 },
@@ -438,7 +441,11 @@ fun FindCameraScreen(
                 // Two small equals, side by side. Stacked full-width they read as a ranking,
                 // and neither of them outranks the other: which one is faster depends on
                 // whether the parent is holding both devices.
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Row(
+                    // As tall as the taller one: their notes do not wrap to the same length.
+                    Modifier.height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
                     if (qrScanningSupported) {
                         RouteCard(
                             icon = BmpIcons.Camera,
@@ -449,7 +456,7 @@ fun FindCameraScreen(
                                 scannerDenied = false
                                 scanning = true
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                     }
                     RouteCard(
@@ -461,7 +468,7 @@ fun FindCameraScreen(
                         title = "Type the address",
                         note = "It's on the camera screen",
                         onClick = { manualOpen = true },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
@@ -795,7 +802,7 @@ private fun ManualCard(
                     keyboardActions = KeyboardActions(onGo = { onConnect() }),
                     value = host,
                     onValueChange = onHostChange,
-                    placeholder = { Text("192.168.1.42") },
+                    placeholder = { Text("192.168.1.42", maxLines = 1, softWrap = false) },
                     singleLine = true,
                     isError = error != null,
                     textStyle = MaterialTheme.typography.titleMedium.copy(

@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.nav
 
+import androidx.compose.ui.layout.approachLayout
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.unit.lerp
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -119,11 +121,26 @@ private data class TwoPaneScene(
         val rest = window.width - split.first - split.gap
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            PaneBox(
+            val firstWidth = if (second == null) window.width else split.first
+            LookaheadScope { PaneBox(
                 // Laid out for where it is going, so its contents change shape once, not all the way.
-                width = if (second == null) window.width else split.first,
+                width = firstWidth,
                 modifier = Modifier
-                    .width(lerp(split.first, window.width, spread))
+                    .then(
+                        if (moving == null) {
+                            Modifier
+                        } else {
+                            // Looking ahead, the pane is already as wide as it will be. What
+                            // [movesWithRoom] is told once where to go, not a little further
+                            // with every frame.
+                            Modifier.approachLayout({ spread != if (second == null) 1f else 0f }) { child, limits ->
+                                val now = lerp(split.first, window.width, spread).roundToPx()
+                                val placed = child.measure(limits.copy(minWidth = now, maxWidth = now))
+                                layout(placed.width, placed.height) { placed.place(0, 0) }
+                            }
+                        },
+                    )
+                    .width(firstWidth)
                     .then(
                         if (second == null) {
                             Modifier
@@ -134,10 +151,13 @@ private data class TwoPaneScene(
             ) {
                 // With company, the row a camera was opened from is still here, so nothing flies
                 // out of it.
-                CompositionLocalProvider(LocalSharedScope provides moving.takeIf { second == null }) {
+                CompositionLocalProvider(
+                    LocalSharedScope provides moving.takeIf { second == null },
+                    LocalRoomChange provides this@LookaheadScope.takeIf { moving != null },
+                ) {
                     first.Content()
                 }
-            }
+            } }
             if (beside != null) {
                 val place = Modifier
                     .offset(x = split.first + split.gap + (window.width - split.first) * spread)

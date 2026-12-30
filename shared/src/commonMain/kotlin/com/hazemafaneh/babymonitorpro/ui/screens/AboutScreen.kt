@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.layout.rememberWindowClass
+import com.hazemafaneh.babymonitorpro.ui.layout.gutter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +60,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             .verticalScroll(rememberScrollState())
             // The same wide inset the Monitor tab uses: this is a column of cards with
             // nothing beside them, and it reads better narrow than full-bleed.
-            .padding(horizontal = Space.xl),
+            .padding(horizontal = rememberWindowClass().gutter()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = CONTENT_MAX_WIDTH)) {

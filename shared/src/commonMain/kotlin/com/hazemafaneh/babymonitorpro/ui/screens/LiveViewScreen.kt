@@ -735,24 +735,6 @@ private fun LivePane(
             )
         }
 
-        if (suggestRotation) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .safeDrawingPadding()
-                    .padding(bottom = 104.dp, start = Space.md, end = Space.md),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Text(
-                    text = "Turn your phone sideways for a bigger picture.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = Space.xs),
-                )
-            }
-        }
-
         AnimatedVisibility(
             visible = chromeVisible,
             enter = if (reducedMotion) fadeIn(snap()) else fadeIn(),
@@ -770,6 +752,22 @@ private fun LivePane(
                             bottom = Space.xs,
                         ),
                     )
+                }
+                // On top of the bar whatever height that is, rather than a fixed way up, which
+                // was behind it as soon as the text was large.
+                if (suggestRotation) {
+                    Surface(
+                        modifier = Modifier.padding(horizontal = Space.md, vertical = Space.xs),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Text(
+                            text = "Turn your phone sideways for a bigger picture.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = Space.xs),
+                        )
+                    }
                 }
                 if (!railPresent) BottomBar(
                     name = cameraStatus?.deviceName ?: endpoint.name,
@@ -996,10 +994,12 @@ private fun BottomBar(
                 }
                 Row(
                     Modifier.fillMaxWidth().onShared(),
-                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BarControls(
+                        // Shares what the sound button leaves. At a fixed size the last one,
+                        // which is the way out, went off the edge of a small phone.
+                        button = Modifier.weight(1f).height(BAR_ICON_BUTTON),
                         audioOn = audioOn,
                         audioAvailable = audioAvailable,
                         audioSupported = audioSupported,
@@ -1026,6 +1026,7 @@ private fun BottomBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BarControls(
+                        button = Modifier.size(BAR_ICON_BUTTON),
                         audioOn = audioOn,
                         audioAvailable = audioAvailable,
                         audioSupported = audioSupported,
@@ -1094,6 +1095,7 @@ private fun BarIdentity(
 /** Sound, rotate, the camera's own settings, and the way out. */
 @Composable
 private fun BarControls(
+    button: Modifier,
     audioOn: Boolean,
     audioAvailable: Boolean,
     audioSupported: Boolean,
@@ -1113,7 +1115,7 @@ private fun BarControls(
     IconButton(
         onClick = onRotate,
         interactionSource = rotateInteraction,
-        modifier = Modifier.size(BAR_ICON_BUTTON).focusRing(rotateInteraction, CircleShape),
+        modifier = button.focusRing(rotateInteraction, CircleShape),
     ) {
         Icon(
             imageVector = BmpIcons.Rotate,
@@ -1131,7 +1133,7 @@ private fun BarControls(
         IconButton(
             onClick = onCameraControls,
             interactionSource = controlsInteraction,
-            modifier = Modifier.size(BAR_ICON_BUTTON).focusRing(controlsInteraction, CircleShape),
+            modifier = button.focusRing(controlsInteraction, CircleShape),
         ) {
             Icon(
                 imageVector = BmpIcons.Camera,
@@ -1149,7 +1151,7 @@ private fun BarControls(
         IconButton(
             onClick = onPopup,
             interactionSource = popupInteraction,
-            modifier = Modifier.size(BAR_ICON_BUTTON).focusRing(popupInteraction, CircleShape),
+            modifier = button.focusRing(popupInteraction, CircleShape),
         ) {
             Icon(
                 imageVector = BmpIcons.Popup,
@@ -1161,7 +1163,7 @@ private fun BarControls(
     }
 
     if (onToggleFullScreen != null) {
-        FullScreenButton(besideList = besideList, onClick = onToggleFullScreen)
+        FullScreenButton(besideList = besideList, onClick = onToggleFullScreen, modifier = button)
     }
 
     val closeInteraction = remember { MutableInteractionSource() }
@@ -1171,7 +1173,7 @@ private fun BarControls(
     IconButton(
         onClick = onBack,
         interactionSource = closeInteraction,
-        modifier = Modifier.size(BAR_ICON_BUTTON).focusRing(closeInteraction, CircleShape),
+        modifier = button.focusRing(closeInteraction, CircleShape),
     ) {
         Icon(
             imageVector = BmpIcons.Close,
@@ -1184,12 +1186,16 @@ private fun BarControls(
 
 /** Gives the picture the window, or gives the list its side of it back. */
 @Composable
-private fun FullScreenButton(besideList: Boolean, onClick: () -> Unit) {
+private fun FullScreenButton(
+    besideList: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.size(BAR_ICON_BUTTON),
+) {
     val interaction = remember { MutableInteractionSource() }
     IconButton(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = Modifier.size(BAR_ICON_BUTTON).focusRing(interaction, CircleShape),
+        modifier = modifier.focusRing(interaction, CircleShape),
     ) {
         Icon(
             imageVector = if (besideList) BmpIcons.Expand else BmpIcons.Shrink,
@@ -1496,6 +1502,8 @@ private fun SoundPill(
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = SOUND_TEXT),
                 fontWeight = FontWeight.Bold,
                 color = content,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

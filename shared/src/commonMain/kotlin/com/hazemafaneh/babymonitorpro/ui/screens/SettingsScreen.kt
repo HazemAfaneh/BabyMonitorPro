@@ -1,5 +1,27 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.hazemafaneh.babymonitorpro.ui.components.pillText
+import com.hazemafaneh.babymonitorpro.ui.components.PillChoices
+import com.hazemafaneh.babymonitorpro.ui.nav.screenChange
+import com.hazemafaneh.babymonitorpro.ui.nav.SETTLE
+import com.hazemafaneh.babymonitorpro.ui.nav.MOVE_MILLIS
+import com.hazemafaneh.babymonitorpro.ui.nav.LEAVE
+import com.hazemafaneh.babymonitorpro.ui.nav.ARRIVE
+import com.hazemafaneh.babymonitorpro.ui.theme.isStill
+import com.hazemafaneh.babymonitorpro.ui.components.rememberSlidingPills
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import com.hazemafaneh.babymonitorpro.ui.video.JpegFrameView
 import com.hazemafaneh.babymonitorpro.ui.nav.shared
 import com.hazemafaneh.babymonitorpro.ui.nav.rises
@@ -253,6 +275,8 @@ fun SettingsScreen(
         }
     }
 
+    val still = isStill()
+
     val general: @Composable ColumnScope.() -> Unit = {
         // Whether the system will let this app keep working with the screen off. It belongs
         // above the switcher because it is neither a camera setting nor a viewer one: it is
@@ -348,7 +372,7 @@ fun SettingsScreen(
                     divided = false,
                 )
                 Row(Modifier.padding(start = LISTEN_CHOICE_INSET, bottom = Space.xs)) {
-                    ChoiceRow(
+                    PillChoices(
                         options = StartupRole.entries
                             .filter { supportsCameraRole || it != StartupRole.CAMERA }
                             .map { it.label to it },
@@ -374,8 +398,9 @@ fun SettingsScreen(
 
         // Two buttons rather than two stacked sections. See [showing].
         if (supportsCameraRole) {
+            val halves = rememberSlidingPills(selected = showing.ordinal)
             Row(
-                Modifier.fillMaxWidth().padding(bottom = Space.sm),
+                Modifier.fillMaxWidth().padding(bottom = Space.sm).then(halves.strip()),
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 for (section in SettingsSection.entries) {
@@ -385,7 +410,7 @@ fun SettingsScreen(
                         onSelect = { showing = section },
                         // Where the remote lands: the control that decides what the rest of
                         // the screen contains. Everything else is one press down from it.
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).then(halves.pill(section.ordinal)),
                     )
                 }
             }
@@ -393,479 +418,497 @@ fun SettingsScreen(
     }
 
     val details: @Composable ColumnScope.() -> Unit = {
-        if (supportsCameraRole && showing == SettingsSection.CAMERA) {
-            SettingsSectionLabel("When this device is the camera")
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.large,
-                border = BorderStroke(CARD_BORDER, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(horizontal = ROWS_H_PADDING, vertical = ROWS_V_PADDING)) {
-                    SettingRow(
-                        icon = BmpIcons.Camera,
-                        plateFill = tints.sky.fill,
-                        plateGlyph = tints.sky.glyph,
-                        label = if (useFront) "Front camera" else "Back camera",
-                        // Two different silences. A camera that is not running has not failed
-                        // — it is simply not this device's job right now — and saying
-                        // "sending video" on a device sitting in a drawer would be a lie.
-                        value = when {
-                            !state.running -> "The lens this device starts on"
-                            state.syntheticVideo -> "Test pattern"
-                            else -> "Sending video to viewers"
-                        },
-                        divided = true,
-                    ) {
-                        RowAction(
-                            label = if (useFront) "Use rear" else "Use front",
-                            onClick = {
-                                // Remembered as well as applied. The switch used to live only
-                                // in the running broadcaster, so a parent who set it every
-                                // night was answering the same question every night.
-                                useFront = !useFront
-                                settings.useFrontCamera = useFront
-                                if (state.running) broadcaster?.switchCamera()
-                            },
-                        )
-                    }
-
-                    // Only while there is a camera bound to turn it on. A torch row on a
-                    // device that is not broadcasting is a switch wired to nothing.
-                    if (state.running && !state.syntheticVideo) {
-                        SwitchRow(
-                            icon = BmpIcons.Moon,
-                            plateFill = tints.lemon.fill,
-                            plateGlyph = tints.lemon.glyph,
-                            label = "Torch",
-                            value = if (torchOn) {
-                                "On — the nursery light is coming from this phone"
-                            } else {
-                                "Off"
-                            },
-                            checked = torchOn,
-                            divided = true,
-                            onCheckedChange = {
-                                torchOn = it
-                                broadcaster?.setTorch(it)
-                            },
-                        )
-                    }
-
-                    SettingRow(
-                        icon = BmpIcons.Rattle,
-                        plateFill = tints.lemon.fill,
-                        plateGlyph = tints.lemon.glyph,
-                        label = "Microphone",
-                        value = when {
-                            !state.running -> "Used while broadcasting"
-                            state.audioActive -> "On · sending sound to viewers"
-                            else -> "No microphone on this device"
-                        },
-                        divided = true,
+        // The one that was on the left leaves to the left, the way the highlight above it went.
+        AnimatedContent(
+            targetState = showing,
+            transitionSpec = {
+                val way = if (targetState > initialState) 1 else -1
+                when {
+                    still -> screenChange(true)
+                    else -> ContentTransform(
+                        targetContentEnter = ARRIVE + slideInHorizontally(tween(MOVE_MILLIS, easing = SETTLE)) { way * it / HALF_SLIDE },
+                        initialContentExit = LEAVE + slideOutHorizontally(tween(MOVE_MILLIS, easing = SETTLE)) { -way * it / HALF_SLIDE },
+                        sizeTransform = SizeTransform(clip = false) { _, _ -> tween(MOVE_MILLIS, easing = SETTLE) },
                     )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { half ->
+            Column {
+                if (supportsCameraRole && half == SettingsSection.CAMERA) {
+                    SettingsSectionLabel("When this device is the camera")
 
-                    SettingRow(
-                        icon = BmpIcons.Crib,
-                        plateFill = tints.lemon.fill,
-                        plateGlyph = tints.lemon.glyph,
-                        label = deviceName,
-                        value = "The name viewers see",
-                        divided = true,
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = MaterialTheme.shapes.large,
+                        border = BorderStroke(CARD_BORDER, MaterialTheme.colorScheme.outlineVariant),
                     ) {
-                        RowAction(label = if (renaming) "Done" else "Rename") { renaming = !renaming }
-                    }
-
-                    if (renaming) {
-                        OutlinedTextField(
-                            value = deviceName,
-                            onValueChange = {
-                                deviceName = it
-                                settings.deviceName = it
-                            },
-                            label = { Text("Device name") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = Space.sm),
-                        )
-                    }
-
-                    SettingRow(
-                        icon = BmpIcons.House,
-                        plateFill = tints.sky.fill,
-                        plateGlyph = tints.sky.glyph,
-                        label = "Port $port",
-                        value = if (state.running) {
-                            "Applied on the camera screen; viewers reconnect"
-                        } else {
-                            "Change it if something else holds this one"
-                        },
-                        divided = false,
-                    ) {
-                        RowAction(label = if (editingPort) "Done" else "Change") {
-                            editingPort = !editingPort
-                        }
-                    }
-
-                    if (editingPort) {
-                        OutlinedTextField(
-                            value = port.toString(),
-                            onValueChange = { text ->
-                                val parsed = text.filter { it.isDigit() }.take(5).toIntOrNull()
-                                if (parsed != null) {
-                                    port = parsed
-                                    // Only a usable port is stored. Below 1024 needs root on
-                                    // every platform this runs on, and the setter clamps —
-                                    // so writing an in-progress "8" would silently become
-                                    // 1024 and stay there.
-                                    if (parsed in 1024..65535) settings.port = parsed
-                                }
-                            },
-                            label = { Text("Port") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            supportingText = {
-                                Text(
-                                    if (port in 1024..65535) {
-                                        "Viewers will need this number with the address."
-                                    } else {
-                                        "Pick a number between 1024 and 65535."
+                        Column(Modifier.padding(horizontal = ROWS_H_PADDING, vertical = ROWS_V_PADDING)) {
+                            SettingRow(
+                                icon = BmpIcons.Camera,
+                                plateFill = tints.sky.fill,
+                                plateGlyph = tints.sky.glyph,
+                                label = if (useFront) "Front camera" else "Back camera",
+                                // Two different silences. A camera that is not running has not failed
+                                // — it is simply not this device's job right now — and saying
+                                // "sending video" on a device sitting in a drawer would be a lie.
+                                value = when {
+                                    !state.running -> "The lens this device starts on"
+                                    state.syntheticVideo -> "Test pattern"
+                                    else -> "Sending video to viewers"
+                                },
+                                divided = true,
+                            ) {
+                                RowAction(
+                                    label = if (useFront) "Use rear" else "Use front",
+                                    onClick = {
+                                        // Remembered as well as applied. The switch used to live only
+                                        // in the running broadcaster, so a parent who set it every
+                                        // night was answering the same question every night.
+                                        useFront = !useFront
+                                        settings.useFrontCamera = useFront
+                                        if (state.running) broadcaster?.switchCamera()
                                     },
                                 )
+                            }
+
+                            // Only while there is a camera bound to turn it on. A torch row on a
+                            // device that is not broadcasting is a switch wired to nothing.
+                            if (state.running && !state.syntheticVideo) {
+                                SwitchRow(
+                                    icon = BmpIcons.Moon,
+                                    plateFill = tints.lemon.fill,
+                                    plateGlyph = tints.lemon.glyph,
+                                    label = "Torch",
+                                    value = if (torchOn) {
+                                        "On — the nursery light is coming from this phone"
+                                    } else {
+                                        "Off"
+                                    },
+                                    checked = torchOn,
+                                    divided = true,
+                                    onCheckedChange = {
+                                        torchOn = it
+                                        broadcaster?.setTorch(it)
+                                    },
+                                )
+                            }
+
+                            SettingRow(
+                                icon = BmpIcons.Rattle,
+                                plateFill = tints.lemon.fill,
+                                plateGlyph = tints.lemon.glyph,
+                                label = "Microphone",
+                                value = when {
+                                    !state.running -> "Used while broadcasting"
+                                    state.audioActive -> "On · sending sound to viewers"
+                                    else -> "No microphone on this device"
+                                },
+                                divided = true,
+                            )
+
+                            SettingRow(
+                                icon = BmpIcons.Crib,
+                                plateFill = tints.lemon.fill,
+                                plateGlyph = tints.lemon.glyph,
+                                label = deviceName,
+                                value = "The name viewers see",
+                                divided = true,
+                            ) {
+                                RowAction(label = if (renaming) "Done" else "Rename") { renaming = !renaming }
+                            }
+
+                            Unfolding(renaming) {
+                                OutlinedTextField(
+                                    value = deviceName,
+                                    onValueChange = {
+                                        deviceName = it
+                                        settings.deviceName = it
+                                    },
+                                    label = { Text("Device name") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = Space.sm),
+                                )
+                            }
+
+                            SettingRow(
+                                icon = BmpIcons.House,
+                                plateFill = tints.sky.fill,
+                                plateGlyph = tints.sky.glyph,
+                                label = "Port $port",
+                                value = if (state.running) {
+                                    "Applied on the camera screen; viewers reconnect"
+                                } else {
+                                    "Change it if something else holds this one"
+                                },
+                                divided = false,
+                            ) {
+                                RowAction(label = if (editingPort) "Done" else "Change") {
+                                    editingPort = !editingPort
+                                }
+                            }
+
+                            Unfolding(editingPort) {
+                                OutlinedTextField(
+                                    value = port.toString(),
+                                    onValueChange = { text ->
+                                        val parsed = text.filter { it.isDigit() }.take(5).toIntOrNull()
+                                        if (parsed != null) {
+                                            port = parsed
+                                            // Only a usable port is stored. Below 1024 needs root on
+                                            // every platform this runs on, and the setter clamps —
+                                            // so writing an in-progress "8" would silently become
+                                            // 1024 and stay there.
+                                            if (parsed in 1024..65535) settings.port = parsed
+                                        }
+                                    },
+                                    label = { Text("Port") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    supportingText = {
+                                        Text(
+                                            if (port in 1024..65535) {
+                                                "Viewers will need this number with the address."
+                                            } else {
+                                                "Pick a number between 1024 and 65535."
+                                            },
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = Space.sm),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(Space.sm))
+
+                    SectionCard(title = "Picture quality", icon = BmpIcons.Camera) {
+                        Text(
+                            text = "Lower is less WiFi traffic and a cooler phone in the nursery. A " +
+                                "television upscales whatever it is sent.",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = HELPER_TEXT,
+                                lineHeight = HELPER_LINE,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(Space.sm))
+                        PillChoices(
+                            options = VIDEO_HEIGHTS.map { it.label to it.height },
+                            selected = videoHeight,
+                            onSelect = {
+                                videoHeight = it
+                                settings.videoHeight = it
                             },
-                            modifier = Modifier.fillMaxWidth().padding(bottom = Space.sm),
+                        )
+                        Spacer(Modifier.height(Space.sm))
+                        PillChoices(
+                            options = FRAME_RATES.map { "$it fps" to it },
+                            selected = frameRate,
+                            onSelect = {
+                                frameRate = it
+                                settings.frameRate = it
+                            },
+                        )
+                        Unfolding(state.running) {
+                            Column {
+                                Spacer(Modifier.height(Space.xs))
+                                Text(
+                                    // Said plainly rather than restarting the stream underneath a parent
+                                    // who is mid-pairing. Capture geometry is fixed when the camera binds.
+                                    text = "Applied when you go back to the camera screen. The picture blinks.",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = HELPER_TEXT),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(Space.sm))
+
+                    // Two sliders, not one. They were a single control writing the same number to
+                    // both detectors, so a nursery on a noisy street could not have calm sound and
+                    // alert movement — and the two thresholds do not even mean the same thing: one
+                    // is a fraction of the frame, the other is loudness.
+                    SectionCard(title = "Movement alerts", icon = BmpIcons.Crib) {
+                        // What the setting is actually doing, before the control that sets it.
+                        // "Sensitivity" means nothing on its own: this says what is being measured,
+                        // and — the part that decides whether a parent trusts it — what it cannot do.
+                        Text(
+                            text = "The camera compares each frame with the one before it and alerts " +
+                                "you when enough of the picture has changed. It does not know what a " +
+                                "baby is: a kicked-off blanket counts, and so does someone walking in.",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = HELPER_TEXT,
+                                lineHeight = HELPER_LINE,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(Space.sm))
+                        SensitivityHeader(
+                            label = "Alert above",
+                            value = motion.toInt(),
+                            tint = tints.sky.glyph,
+                        )
+                        if (state.running && state.videoActive) {
+                            MotionLevelMarker(level = motionLevel, thresholdPercent = motion.toInt())
+                        }
+                        SensitivitySlider(
+                            value = motion,
+                            onValueChange = { motion = it },
+                            onCommit = pushSensitivity,
+                        )
+                        Text(
+                            text = when {
+                                state.running && state.videoActive -> {
+                                    // Stated the way the parent is thinking: the room is *here*, the
+                                    // line is *there*, and an alert fires when the first passes the
+                                    // second. Put the line above the cat and the cat is ignored.
+                                    val now = motionLevelPercent(motionLevel).toInt()
+                                    "The room is at $now% right now. Alerts fire when it reaches " +
+                                        "${motion.toInt()}%, so set the line above anything you want " +
+                                        "ignored."
+                                }
+                                else -> "Alerts fire when the picture changes more than this. Start " +
+                                    "broadcasting and a live mark shows where the room sits, so the " +
+                                    "line can go above the things you want ignored."
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = HELPER_TEXT,
+                                lineHeight = HELPER_LINE,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    Spacer(Modifier.height(Space.sm))
+
+                    SectionCard(title = "Sound alerts", icon = BmpIcons.Rattle) {
+                        Text(
+                            text = "The camera measures how loud the room is and alerts you when it " +
+                                "crosses the line you set. It does not tell crying from a lorry going " +
+                                "past — loud is loud.",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = HELPER_TEXT,
+                                lineHeight = HELPER_LINE,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(Space.sm))
+                        // The meter belongs with the sound slider and nowhere else: it is the
+                        // evidence for *this* threshold.
+                        if (state.running && state.audioActive) {
+                            SoundMeter(level = level, sensitivity = sound.toInt())
+                            Spacer(Modifier.height(Space.sm))
+                        } else {
+                            Text(
+                                text = "The live meter runs here while this device is broadcasting. " +
+                                    "The setting applies either way.",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = HELPER_TEXT,
+                                    lineHeight = HELPER_LINE,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(Space.sm))
+                        }
+                        SensitivityHeader(
+                            label = "Alert above",
+                            value = sound.toInt(),
+                            tint = tints.lemon.glyph,
+                        )
+                        // The room, on the slider's own scale, directly above the slider. Only while
+                        // this device is listening: a marker pinned at zero on a device with no
+                        // microphone running would read as silence rather than as nothing measured.
+                        if (state.running && state.audioActive) {
+                            SoundLevelMarker(level = level, thresholdPercent = sound.toInt())
+                        }
+                        SensitivitySlider(
+                            value = sound,
+                            onValueChange = { sound = it },
+                            onCommit = pushSensitivity,
+                        )
+                        Text(
+                            text = when {
+                                state.running && state.audioActive -> {
+                                    val now = soundLevelPercent(level).toInt()
+                                    "The room is at $now% right now. Alerts fire when it reaches " +
+                                        "${sound.toInt()}% — so with a fan running at $now%, set the " +
+                                        "line above it. The tall mark is live, the short one is the " +
+                                        "loudest of the last few seconds."
+                                }
+                                else -> "Alerts fire when the room is louder than this. Start " +
+                                    "broadcasting and a live mark shows where it sits."
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = HELPER_TEXT,
+                                lineHeight = HELPER_LINE,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-            }
 
-            Spacer(Modifier.height(Space.sm))
+                if (half == SettingsSection.WATCHING) {
+                    SettingsSectionLabel("When this device is watching")
 
-            SectionCard(title = "Picture quality", icon = BmpIcons.Camera) {
-                Text(
-                    text = "Lower is less WiFi traffic and a cooler phone in the nursery. A " +
-                        "television upscales whatever it is sent.",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = HELPER_TEXT,
-                        lineHeight = HELPER_LINE,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Space.sm))
-                ChoiceRow(
-                    options = VIDEO_HEIGHTS.map { it.label to it.height },
-                    selected = videoHeight,
-                    onSelect = {
-                        videoHeight = it
-                        settings.videoHeight = it
-                    },
-                )
-                Spacer(Modifier.height(Space.sm))
-                ChoiceRow(
-                    options = FRAME_RATES.map { "$it fps" to it },
-                    selected = frameRate,
-                    onSelect = {
-                        frameRate = it
-                        settings.frameRate = it
-                    },
-                )
-                if (state.running) {
-                    Spacer(Modifier.height(Space.xs))
-                    Text(
-                        // Said plainly rather than restarting the stream underneath a parent
-                        // who is mid-pairing. Capture geometry is fixed when the camera binds.
-                        text = "Applied when you go back to the camera screen. The picture blinks.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = HELPER_TEXT),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = MaterialTheme.shapes.large,
+                        border = BorderStroke(CARD_BORDER, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Column(Modifier.padding(horizontal = ROWS_H_PADDING, vertical = ROWS_V_PADDING)) {
+                            SwitchRow(
+                                icon = BmpIcons.Rattle,
+                                plateFill = tints.lemon.fill,
+                                plateGlyph = tints.lemon.glyph,
+                                label = "Start with sound on",
+                                value = if (startWithSound) {
+                                    "Opening a camera plays the room straight away"
+                                } else {
+                                    "Opening a camera starts muted"
+                                },
+                                checked = startWithSound,
+                                divided = true,
+                                onCheckedChange = {
+                                    startWithSound = it
+                                    settings.startWithSound = it
+                                },
+                                // No anchor here: the section switcher above owns this screen's focus, and
+                                // two requesters racing on one screen is a remote that lands wherever the
+                                // recomposition order happens to put it.
+                                modifier = if (supportsCameraRole) Modifier else Modifier.initialFocus(),
+                            )
 
-            Spacer(Modifier.height(Space.sm))
+                            // Three states, not two: whether an alert turns the sound on, and whether it
+                            // turns itself off again afterwards, are one decision a parent makes once.
+                            SettingRow(
+                                icon = BmpIcons.Rattle,
+                                plateFill = tints.lemon.fill,
+                                plateGlyph = tints.lemon.glyph,
+                                label = "Listen when alerted",
+                                value = listenOnAlert.description,
+                                divided = false,
+                            )
+                            Row(Modifier.padding(start = LISTEN_CHOICE_INSET, bottom = Space.sm)) {
+                                PillChoices(
+                                    options = ListenOnAlert.entries.map { it.label to it },
+                                    selected = listenOnAlert,
+                                    onSelect = {
+                                        listenOnAlert = it
+                                        settings.listenOnAlert = it
+                                    },
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Two sliders, not one. They were a single control writing the same number to
-            // both detectors, so a nursery on a noisy street could not have calm sound and
-            // alert movement — and the two thresholds do not even mean the same thing: one
-            // is a fraction of the frame, the other is loudness.
-            SectionCard(title = "Movement alerts", icon = BmpIcons.Crib) {
-                // What the setting is actually doing, before the control that sets it.
-                // "Sensitivity" means nothing on its own: this says what is being measured,
-                // and — the part that decides whether a parent trusts it — what it cannot do.
-                Text(
-                    text = "The camera compares each frame with the one before it and alerts " +
-                        "you when enough of the picture has changed. It does not know what a " +
-                        "baby is: a kicked-off blanket counts, and so does someone walking in.",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = HELPER_TEXT,
-                        lineHeight = HELPER_LINE,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Space.sm))
-                SensitivityHeader(
-                    label = "Alert above",
-                    value = motion.toInt(),
-                    tint = tints.sky.glyph,
-                )
-                if (state.running && state.videoActive) {
-                    MotionLevelMarker(level = motionLevel, thresholdPercent = motion.toInt())
-                }
-                SensitivitySlider(
-                    value = motion,
-                    onValueChange = { motion = it },
-                    onCommit = pushSensitivity,
-                )
-                Text(
-                    text = when {
-                        state.running && state.videoActive -> {
-                            // Stated the way the parent is thinking: the room is *here*, the
-                            // line is *there*, and an alert fires when the first passes the
-                            // second. Put the line above the cat and the cat is ignored.
-                            val now = motionLevelPercent(motionLevel).toInt()
-                            "The room is at $now% right now. Alerts fire when it reaches " +
-                                "${motion.toInt()}%, so set the line above anything you want " +
-                                "ignored."
-                        }
-                        else -> "Alerts fire when the picture changes more than this. Start " +
-                            "broadcasting and a live mark shows where the room sits, so the " +
-                            "line can go above the things you want ignored."
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = HELPER_TEXT,
-                        lineHeight = HELPER_LINE,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                            if (supportsNotifications) {
+                                SwitchRow(
+                                    icon = BmpIcons.Crib,
+                                    plateFill = tints.sky.fill,
+                                    plateGlyph = tints.sky.glyph,
+                                    label = "Movement notifications",
+                                    value = if (motionAlerts) {
+                                        "Movement reaches you outside the app"
+                                    } else {
+                                        "Movement shows in the app only"
+                                    },
+                                    checked = motionAlerts,
+                                    divided = true,
+                                    onCheckedChange = {
+                                        motionAlerts = it
+                                        settings.motionAlerts = it
+                                    },
+                                )
 
-            Spacer(Modifier.height(Space.sm))
+                                SwitchRow(
+                                    icon = BmpIcons.Rattle,
+                                    plateFill = tints.sky.fill,
+                                    plateGlyph = tints.sky.glyph,
+                                    label = "Sound notifications",
+                                    value = if (soundAlerts) {
+                                        "Sound reaches you outside the app"
+                                    } else {
+                                        "Sound shows in the app only"
+                                    },
+                                    checked = soundAlerts,
+                                    divided = true,
+                                    onCheckedChange = {
+                                        soundAlerts = it
+                                        settings.soundAlerts = it
+                                    },
+                                )
+                            }
 
-            SectionCard(title = "Sound alerts", icon = BmpIcons.Rattle) {
-                Text(
-                    text = "The camera measures how loud the room is and alerts you when it " +
-                        "crosses the line you set. It does not tell crying from a lorry going " +
-                        "past — loud is loud.",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = HELPER_TEXT,
-                        lineHeight = HELPER_LINE,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Space.sm))
-                // The meter belongs with the sound slider and nowhere else: it is the
-                // evidence for *this* threshold.
-                if (state.running && state.audioActive) {
-                    SoundMeter(level = level, sensitivity = sound.toInt())
-                    Spacer(Modifier.height(Space.sm))
-                } else {
-                    Text(
-                        text = "The live meter runs here while this device is broadcasting. " +
-                            "The setting applies either way.",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = HELPER_TEXT,
-                            lineHeight = HELPER_LINE,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(Space.sm))
-                }
-                SensitivityHeader(
-                    label = "Alert above",
-                    value = sound.toInt(),
-                    tint = tints.lemon.glyph,
-                )
-                // The room, on the slider's own scale, directly above the slider. Only while
-                // this device is listening: a marker pinned at zero on a device with no
-                // microphone running would read as silence rather than as nothing measured.
-                if (state.running && state.audioActive) {
-                    SoundLevelMarker(level = level, thresholdPercent = sound.toInt())
-                }
-                SensitivitySlider(
-                    value = sound,
-                    onValueChange = { sound = it },
-                    onCommit = pushSensitivity,
-                )
-                Text(
-                    text = when {
-                        state.running && state.audioActive -> {
-                            val now = soundLevelPercent(level).toInt()
-                            "The room is at $now% right now. Alerts fire when it reaches " +
-                                "${sound.toInt()}% — so with a fan running at $now%, set the " +
-                                "line above it. The tall mark is live, the short one is the " +
-                                "loudest of the last few seconds."
-                        }
-                        else -> "Alerts fire when the room is louder than this. Start " +
-                            "broadcasting and a live mark shows where it sits."
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = HELPER_TEXT,
-                        lineHeight = HELPER_LINE,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                            // For a weak or crowded WiFi. MJPEG sends a whole picture per
+                            // frame, so the saving is close to linear — and "is the baby still asleep"
+                            // is a question two frames a second answers perfectly well.
+                            SettingRow(
+                                icon = BmpIcons.House,
+                                plateFill = tints.sky.fill,
+                                plateGlyph = tints.sky.glyph,
+                                label = "Data saver",
+                                value = when (dataSaverFps) {
+                                    null -> "Full speed — right on your own WiFi"
+                                    else -> "Asks the camera for $dataSaverFps frames a second"
+                                },
+                                divided = false,
+                            )
+                            Row(Modifier.padding(start = LISTEN_CHOICE_INSET, bottom = Space.sm)) {
+                                PillChoices(
+                                    options = DATA_SAVER_CHOICES,
+                                    selected = dataSaverFps,
+                                    onSelect = {
+                                        dataSaverFps = it
+                                        settings.dataSaverFps = it
+                                    },
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            Spacer(Modifier.height(Space.md))
-        }
+                            SwitchRow(
+                                icon = BmpIcons.Moon,
+                                plateFill = tints.grape.fill,
+                                plateGlyph = tints.grape.glyph,
+                                label = "Keep the screen on",
+                                value = if (keepAwake) {
+                                    "The live view never dims while it is open"
+                                } else {
+                                    "The screen sleeps as usual"
+                                },
+                                checked = keepAwake,
+                                divided = true,
+                                onCheckedChange = {
+                                    keepAwake = it
+                                    settings.keepScreenAwake = it
+                                },
+                            )
 
-        if (showing == SettingsSection.WATCHING) {
-        SettingsSectionLabel("When this device is watching")
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(CARD_BORDER, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column(Modifier.padding(horizontal = ROWS_H_PADDING, vertical = ROWS_V_PADDING)) {
-                SwitchRow(
-                    icon = BmpIcons.Rattle,
-                    plateFill = tints.lemon.fill,
-                    plateGlyph = tints.lemon.glyph,
-                    label = "Start with sound on",
-                    value = if (startWithSound) {
-                        "Opening a camera plays the room straight away"
-                    } else {
-                        "Opening a camera starts muted"
-                    },
-                    checked = startWithSound,
-                    divided = true,
-                    onCheckedChange = {
-                        startWithSound = it
-                        settings.startWithSound = it
-                    },
-                    // No anchor here: the section switcher above owns this screen's focus, and
-                    // two requesters racing on one screen is a remote that lands wherever the
-                    // recomposition order happens to put it.
-                    modifier = if (supportsCameraRole) Modifier else Modifier.initialFocus(),
-                )
-
-                // Three states, not two: whether an alert turns the sound on, and whether it
-                // turns itself off again afterwards, are one decision a parent makes once.
-                SettingRow(
-                    icon = BmpIcons.Rattle,
-                    plateFill = tints.lemon.fill,
-                    plateGlyph = tints.lemon.glyph,
-                    label = "Listen when alerted",
-                    value = listenOnAlert.description,
-                    divided = false,
-                )
-                Row(Modifier.padding(start = LISTEN_CHOICE_INSET, bottom = Space.sm)) {
-                    ChoiceRow(
-                        options = ListenOnAlert.entries.map { it.label to it },
-                        selected = listenOnAlert,
-                        onSelect = {
-                            listenOnAlert = it
-                            settings.listenOnAlert = it
-                        },
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                if (supportsNotifications) {
-                    SwitchRow(
-                        icon = BmpIcons.Crib,
-                        plateFill = tints.sky.fill,
-                        plateGlyph = tints.sky.glyph,
-                        label = "Movement notifications",
-                        value = if (motionAlerts) {
-                            "Movement reaches you outside the app"
-                        } else {
-                            "Movement shows in the app only"
-                        },
-                        checked = motionAlerts,
-                        divided = true,
-                        onCheckedChange = {
-                            motionAlerts = it
-                            settings.motionAlerts = it
-                        },
-                    )
-
-                    SwitchRow(
-                        icon = BmpIcons.Rattle,
-                        plateFill = tints.sky.fill,
-                        plateGlyph = tints.sky.glyph,
-                        label = "Sound notifications",
-                        value = if (soundAlerts) {
-                            "Sound reaches you outside the app"
-                        } else {
-                            "Sound shows in the app only"
-                        },
-                        checked = soundAlerts,
-                        divided = true,
-                        onCheckedChange = {
-                            soundAlerts = it
-                            settings.soundAlerts = it
-                        },
-                    )
-                }
-
-                // For a weak or crowded WiFi. MJPEG sends a whole picture per
-                // frame, so the saving is close to linear — and "is the baby still asleep"
-                // is a question two frames a second answers perfectly well.
-                SettingRow(
-                    icon = BmpIcons.House,
-                    plateFill = tints.sky.fill,
-                    plateGlyph = tints.sky.glyph,
-                    label = "Data saver",
-                    value = when (dataSaverFps) {
-                        null -> "Full speed — right on your own WiFi"
-                        else -> "Asks the camera for $dataSaverFps frames a second"
-                    },
-                    divided = false,
-                )
-                Row(Modifier.padding(start = LISTEN_CHOICE_INSET, bottom = Space.sm)) {
-                    ChoiceRow(
-                        options = DATA_SAVER_CHOICES,
-                        selected = dataSaverFps,
-                        onSelect = {
-                            dataSaverFps = it
-                            settings.dataSaverFps = it
-                        },
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                SwitchRow(
-                    icon = BmpIcons.Moon,
-                    plateFill = tints.grape.fill,
-                    plateGlyph = tints.grape.glyph,
-                    label = "Keep the screen on",
-                    value = if (keepAwake) {
-                        "The live view never dims while it is open"
-                    } else {
-                        "The screen sleeps as usual"
-                    },
-                    checked = keepAwake,
-                    divided = true,
-                    onCheckedChange = {
-                        keepAwake = it
-                        settings.keepScreenAwake = it
-                    },
-                )
-
-                SettingRow(
-                    icon = BmpIcons.House,
-                    plateFill = tints.leaf.fill,
-                    plateGlyph = tints.leaf.glyph,
-                    label = rememberedHost.ifBlank { "No remembered camera" },
-                    value = if (rememberedHost.isBlank()) {
-                        "The last address you typed appears here"
-                    } else {
-                        "Filled in for you on the Find a camera screen"
-                    },
-                    divided = false,
-                ) {
-                    if (rememberedHost.isNotBlank()) {
-                        RowAction(label = "Forget") {
-                            rememberedHost = ""
-                            settings.lastManualHost = ""
+                            SettingRow(
+                                icon = BmpIcons.House,
+                                plateFill = tints.leaf.fill,
+                                plateGlyph = tints.leaf.glyph,
+                                label = rememberedHost.ifBlank { "No remembered camera" },
+                                value = if (rememberedHost.isBlank()) {
+                                    "The last address you typed appears here"
+                                } else {
+                                    "Filled in for you on the Find a camera screen"
+                                },
+                                divided = false,
+                            ) {
+                                Unfolding(rememberedHost.isNotBlank()) {
+                                    RowAction(label = "Forget") {
+                                        rememberedHost = ""
+                                        settings.lastManualHost = ""
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
-
         }
 
         Spacer(Modifier.height(Space.sm))
@@ -1027,6 +1070,31 @@ private fun PreviewTile(frames: Flow<ByteArray>?, state: BroadcastState) {
 private val TILE_WIDTH = 128.dp
 private val TILE_HEIGHT = 72.dp
 
+/** Words that say something else now: the old ones go before the new ones come. */
+@Composable
+private fun Changing(text: String, content: @Composable (String) -> Unit) {
+    val still = isStill()
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            screenChange(still) using SizeTransform(clip = false) { _, _ ->
+                if (still) snap() else tween(MOVE_MILLIS, easing = SETTLE)
+            }
+        },
+    ) { content(it) }
+}
+
+/** Opens a gap for [content] rather than dropping it on what is underneath. */
+@Composable
+private fun Unfolding(visible: Boolean, content: @Composable () -> Unit) {
+    val still = isStill()
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (still) EnterTransition.None else ARRIVE + expandVertically(tween(MOVE_MILLIS, easing = SETTLE)),
+        exit = if (still) ExitTransition.None else LEAVE + shrinkVertically(tween(MOVE_MILLIS, easing = SETTLE)),
+    ) { content() }
+}
+
 /** The two halves of this screen, one shown at a time. */
 private enum class SettingsSection(val label: String) {
     CAMERA("This device as camera"),
@@ -1046,7 +1114,6 @@ private fun SectionButton(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = modifier
             .heightIn(min = Touch.min)
@@ -1056,11 +1123,8 @@ private fun SectionButton(
                 focusShape = MaterialTheme.shapes.extraLarge,
             ),
         shape = MaterialTheme.shapes.extraLarge,
-        color = if (selected) scheme.secondaryContainer else scheme.surface,
-        border = BorderStroke(
-            CARD_BORDER,
-            if (selected) scheme.secondary else scheme.outlineVariant,
-        ),
+        // Drawn by the row, see SlidingPills.
+        color = Color.Transparent,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
@@ -1071,7 +1135,7 @@ private fun SectionButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = SECTION_BUTTON),
                 fontWeight = FontWeight.Bold,
-                color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                color = pillText(selected),
                 textAlign = TextAlign.Center,
             )
         }
@@ -1148,64 +1212,6 @@ private fun SensitivitySlider(
     )
 }
 
-/**
- * A small set of mutually exclusive values, as pills.
- *
- * Pills rather than a dropdown: three options do not justify hiding two of them behind a
- * menu, and a menu on a television is a focus trap — the remote has to open it, walk it, and
- * find its way back out.
- */
-@Composable
-private fun <T> ChoiceRow(
-    options: List<Pair<String, T>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    /** Marks the first pill as this screen's landing place for the remote. */
-    anchorFirst: Boolean = false,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        for ((index, option) in options.withIndex()) {
-            val (label, value) = option
-            val isSelected = value == selected
-            Surface(
-                modifier = Modifier
-                    .heightIn(min = Touch.min)
-                    .then(
-                        if (anchorFirst && index == 0) Modifier.initialFocus() else Modifier,
-                    )
-                    .pressable(
-                        onClick = { onSelect(value) },
-                        role = SemanticsRole.RadioButton,
-                        focusShape = MaterialTheme.shapes.extraLarge,
-                    ),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = if (isSelected) scheme.secondaryContainer else scheme.surface,
-                border = BorderStroke(
-                    CARD_BORDER,
-                    if (isSelected) scheme.secondary else scheme.outlineVariant,
-                ),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = Space.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = ACTION_TEXT),
-                        fontWeight = FontWeight.Bold,
-                        color = if (isSelected) {
-                            scheme.onSecondaryContainer
-                        } else {
-                            scheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** One fact about this device, and whatever can be done about it. */
 @Composable
 private fun SettingRow(
@@ -1236,13 +1242,16 @@ private fun SettingRow(
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = SETTING_LABEL_LG),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = SETTING_VALUE),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Changing(value) {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = SETTING_VALUE),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             action()
         }
@@ -1298,13 +1307,16 @@ private fun SwitchRow(
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = SETTING_LABEL_LG),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = SETTING_VALUE),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Changing(value) {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = SETTING_VALUE),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Spacer(Modifier.width(Space.xs))
             // Null handler: the row above owns the click, and a switch that also handled it
@@ -1330,11 +1342,13 @@ private fun RowAction(label: String, modifier: Modifier = Modifier, onClick: () 
             contentColor = MaterialTheme.colorScheme.secondary,
         ),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = ACTION_TEXT),
-            fontWeight = FontWeight.Bold,
-        )
+        Changing(label) {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = ACTION_TEXT),
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 
@@ -1470,6 +1484,9 @@ private fun ResetConfirmAction(onConfirm: () -> Unit) {
         )
     }
 }
+
+/** How much of its width a half travels: enough to say which way, not a whole page. */
+private const val HALF_SLIDE = 6
 
 private val TITLE_TEXT = 21.sp
 private val ACTION_TEXT = 13.sp

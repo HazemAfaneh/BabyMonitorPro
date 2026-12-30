@@ -56,4 +56,13 @@ class LanTest {
             assertFalse(Lan.isLocalHost(host), host)
         }
     }
+
+    @Test
+    fun readsTheAddressOutOfAnAppleSocketAddress() {
+        val ipv4 = byteArrayOf(16, 2, 0xBA.toByte(), 0xCD.toByte(), 192.toByte(), 168.toByte(), 1, 15) + ByteArray(8)
+        assertEquals("192.168.1.15", Lan.ipv4Of(ipv4))
+        // IPv6, and something cut short.
+        assertEquals(null, Lan.ipv4Of(byteArrayOf(28, 30) + ByteArray(26)))
+        assertEquals(null, Lan.ipv4Of(byteArrayOf(16, 2, 0)))
+    }
 }
