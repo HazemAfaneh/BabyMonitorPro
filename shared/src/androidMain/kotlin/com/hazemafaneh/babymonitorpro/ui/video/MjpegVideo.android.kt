@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.video
 
+import com.hazemafaneh.babymonitorpro.watch.VideoFeed
+import androidx.compose.runtime.LaunchedEffect
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -27,6 +29,7 @@ import kotlinx.coroutines.withContext
 @Composable
 actual fun MjpegVideo(
     endpoint: CameraEndpoint,
+    feed: VideoFeed,
     modifier: Modifier,
     maxFps: Int?,
     onStatus: (VideoStatus) -> Unit,
@@ -49,13 +52,8 @@ actual fun MjpegVideo(
         }
     }
 
-    MjpegFrameLoop(
-        endpoint = endpoint,
-        maxFps = maxFps,
-        onStatus = onStatus,
-        onError = onError,
-        onFrame = onFrame,
-        render = { jpeg ->
+    LaunchedEffect(feed) {
+        feed.attach { jpeg ->
             val bitmap = withContext(Dispatchers.Default) { pool.decode(jpeg) }
             if (bitmap == null) {
                 false
@@ -69,8 +67,8 @@ actual fun MjpegVideo(
                 }
                 true
             }
-        },
-    )
+        }
+    }
 
     AndroidView(factory = { imageView }, modifier = modifier)
 }

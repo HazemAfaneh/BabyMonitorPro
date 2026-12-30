@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.core
 
+import kotlinx.serialization.Serializable
+
 /**
  * Video capture settings. Defaults follow the v1 transport: MJPEG at 12 fps, 720p,
  * quality 70 — cheap enough to encode on a phone, small enough for WiFi.
@@ -30,6 +32,7 @@ data class AudioConfig(
 enum class Role { CAMERA, VIEWER }
 
 /** A camera the viewer can connect to, however it was found. */
+@Serializable
 data class CameraEndpoint(
     val name: String,
     val host: String,

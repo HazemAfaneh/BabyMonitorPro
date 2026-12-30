@@ -1,5 +1,8 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.ui.nav.Shared
+import com.hazemafaneh.babymonitorpro.core.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -213,6 +216,7 @@ fun CameraScreen(
 
     Column(
         modifier = Modifier
+            .shared(Shared.RoleScreen(Role.CAMERA))
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding(),

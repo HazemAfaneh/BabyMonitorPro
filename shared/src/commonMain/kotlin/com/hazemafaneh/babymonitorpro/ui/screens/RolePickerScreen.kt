@@ -1,5 +1,10 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.ui.nav.Shared
+import com.hazemafaneh.babymonitorpro.ui.layout.rememberWindowClass
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +66,7 @@ fun RolePickerScreen(
     modifier: Modifier = Modifier,
 ) {
     val tints = BmpTheme.tints
+    val sideBySide = supportsCameraRole && rememberWindowClass().atLeastMedium
 
     Column(
         modifier = modifier
@@ -77,7 +83,7 @@ fun RolePickerScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.widthIn(max = CONTENT_MAX_WIDTH)) {
+        Column(Modifier.widthIn(max = if (sideBySide) WIDE_MAX_WIDTH else CONTENT_MAX_WIDTH)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // The app mark. The joy accent is spent here and on the sound meter, and
                 // nowhere else — it is the one colour in the app allowed to mean nothing.
@@ -131,7 +137,7 @@ fun RolePickerScreen(
 
             Spacer(Modifier.height(Space.md))
 
-            if (supportsCameraRole) {
+            val cameraCard = @Composable { cardModifier: Modifier ->
                 RoleCard(
                     icon = BmpIcons.Camera,
                     tint = tints.sky,
@@ -140,24 +146,43 @@ fun RolePickerScreen(
                         "your other devices.",
                     highlighted = lastRole == Role.CAMERA,
                     onClick = { onPick(Role.CAMERA) },
+                    modifier = cardModifier.shared(Shared.RoleScreen(Role.CAMERA), MaterialTheme.shapes.extraLarge),
                 )
-                Spacer(Modifier.height(Space.md))
+            }
+            val watchCard = @Composable { cardModifier: Modifier ->
+                RoleCard(
+                    icon = BmpIcons.Moon,
+                    tint = tints.grape,
+                    title = "Watch a camera",
+                    description = if (supportsCameraRole) {
+                        "Find the nursery camera on this network and open the live view."
+                    } else {
+                        // Not an apology. A browser cannot host a server, and saying so is more
+                        // use than a card that fails when tapped.
+                        "Browsers can only watch — run the camera on a phone, tablet or computer."
+                    },
+                    highlighted = lastRole == Role.VIEWER,
+                    onClick = { onPick(Role.VIEWER) },
+                    modifier = cardModifier.shared(Shared.RoleScreen(Role.VIEWER), MaterialTheme.shapes.extraLarge),
+                )
             }
 
-            RoleCard(
-                icon = BmpIcons.Moon,
-                tint = tints.grape,
-                title = "Watch a camera",
-                description = if (supportsCameraRole) {
-                    "Find the nursery camera on this network and open the live view."
-                } else {
-                    // Not an apology. A browser cannot host a server, and saying so is more
-                    // use than a card that fails when tapped.
-                    "Browsers can only watch — run the camera on a phone, tablet or computer."
-                },
-                highlighted = lastRole == Role.VIEWER,
-                onClick = { onPick(Role.VIEWER) },
-            )
+            when {
+                !supportsCameraRole -> watchCard(Modifier)
+                // Two kinds of thing, side by side where there is room to show them as equals.
+                sideBySide -> Row(
+                    Modifier.height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(Space.md),
+                ) {
+                    cameraCard(Modifier.weight(1f).fillMaxHeight())
+                    watchCard(Modifier.weight(1f).fillMaxHeight())
+                }
+                else -> {
+                    cameraCard(Modifier)
+                    Spacer(Modifier.height(Space.md))
+                    watchCard(Modifier)
+                }
+            }
 
             Spacer(Modifier.height(Space.lg))
             Text(
@@ -182,9 +207,10 @@ private fun RoleCard(
     description: String,
     highlighted: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.extraLarge)
             // The ring follows the card's own radius; the default is the smaller card shape
@@ -273,3 +299,6 @@ private val BADGE_RADIUS = 7.dp
 
 /** Keeps the cards a readable width on a desktop window rather than stretching them. */
 private val CONTENT_MAX_WIDTH = 520.dp
+
+/** Two of them, and the gap. */
+private val WIDE_MAX_WIDTH = 860.dp

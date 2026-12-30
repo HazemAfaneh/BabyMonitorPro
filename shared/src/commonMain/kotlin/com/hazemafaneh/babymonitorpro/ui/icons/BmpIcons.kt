@@ -224,6 +224,30 @@ object BmpIcons {
         }
     }
 
+    /** Give the picture the whole window: four corners, pulled outwards. */
+    val Expand: ImageVector by lazy {
+        bmpIcon("Expand") {
+            strokePath {
+                moveTo(9f, 4.5f); lineTo(4.5f, 4.5f); lineTo(4.5f, 9f)
+                moveTo(15f, 4.5f); lineTo(19.5f, 4.5f); lineTo(19.5f, 9f)
+                moveTo(9f, 19.5f); lineTo(4.5f, 19.5f); lineTo(4.5f, 15f)
+                moveTo(15f, 19.5f); lineTo(19.5f, 19.5f); lineTo(19.5f, 15f)
+            }
+        }
+    }
+
+    /** And back beside the list: the same corners, pointing in. */
+    val Shrink: ImageVector by lazy {
+        bmpIcon("Shrink") {
+            strokePath {
+                moveTo(9f, 4.5f); lineTo(9f, 9f); lineTo(4.5f, 9f)
+                moveTo(15f, 4.5f); lineTo(15f, 9f); lineTo(19.5f, 9f)
+                moveTo(9f, 19.5f); lineTo(9f, 15f); lineTo(4.5f, 15f)
+                moveTo(15f, 19.5f); lineTo(15f, 15f); lineTo(19.5f, 15f)
+            }
+        }
+    }
+
     /** Pan the zoomed picture. Four of one shape, because a remote has four directions. */
     val ArrowUp: ImageVector by lazy { arrow(0f) }
     val ArrowRight: ImageVector by lazy { arrow(90f) }

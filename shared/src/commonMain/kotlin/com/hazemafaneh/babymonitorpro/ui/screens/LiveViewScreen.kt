@@ -1,5 +1,16 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import com.hazemafaneh.babymonitorpro.watch.VideoFeed
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedName
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedMark
+import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.ui.layout.rememberFold
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.animation.AnimatedVisibility
@@ -30,8 +41,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -39,7 +48,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -52,8 +60,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,14 +71,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.drop
+import com.hazemafaneh.babymonitorpro.watch.WatchSession
 import com.hazemafaneh.babymonitorpro.notify.hiddenAlertsWarning
 import com.hazemafaneh.babymonitorpro.core.BackgroundAccess
 import com.hazemafaneh.babymonitorpro.ui.components.pressable
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlin.time.Instant
-import com.hazemafaneh.babymonitorpro.ui.components.SoundMeter
-import com.hazemafaneh.babymonitorpro.detect.SoundDetector
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.Dp
 import com.hazemafaneh.babymonitorpro.ui.components.CARD_BORDER
@@ -87,18 +93,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.tween
-import com.hazemafaneh.babymonitorpro.audio.createAudioPlayer
-import com.hazemafaneh.babymonitorpro.client.PlatformViewingSession
-import com.hazemafaneh.babymonitorpro.client.ViewerClient
-import com.hazemafaneh.babymonitorpro.core.AudioConfig
 import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
 import com.hazemafaneh.babymonitorpro.core.BatteryState
 import com.hazemafaneh.babymonitorpro.core.isTelevision
 import com.hazemafaneh.babymonitorpro.core.nowMillis
-import com.hazemafaneh.babymonitorpro.notify.liveSessions
 import com.hazemafaneh.babymonitorpro.notify.AlertKind
 import com.hazemafaneh.babymonitorpro.notify.CameraAlert
-import com.hazemafaneh.babymonitorpro.notify.notifyAlert
 import com.hazemafaneh.babymonitorpro.store.AppSettings
 import com.hazemafaneh.babymonitorpro.store.ListenOnAlert
 import org.koin.compose.koinInject
@@ -115,9 +115,6 @@ import com.hazemafaneh.babymonitorpro.ui.components.focusAnchor
 import com.hazemafaneh.babymonitorpro.ui.components.focusRing
 import com.hazemafaneh.babymonitorpro.ui.components.rememberFocusAnchor
 import com.hazemafaneh.babymonitorpro.ui.components.skipDpadFocus
-import com.hazemafaneh.babymonitorpro.ui.components.MonoValue
-import com.hazemafaneh.babymonitorpro.ui.components.PrivacyLine
-import com.hazemafaneh.babymonitorpro.ui.components.SectionLabel
 import com.hazemafaneh.babymonitorpro.ui.components.StatusChip
 import com.hazemafaneh.babymonitorpro.ui.components.StatusDot
 import com.hazemafaneh.babymonitorpro.ui.components.StatusTone
@@ -135,15 +132,8 @@ import com.hazemafaneh.babymonitorpro.ui.theme.Touch
 import com.hazemafaneh.babymonitorpro.ui.video.MjpegVideo
 import com.hazemafaneh.babymonitorpro.ui.video.VideoStatus
 import com.hazemafaneh.babymonitorpro.ui.video.videoRendersBehindUi
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -154,61 +144,45 @@ import kotlin.time.Duration.Companion.seconds
  * persistent identity and has no scarce screen edge to reclaim, so its chrome never hides.
  * The browser is the other — see [videoRendersBehindUi].
  *
- * [autoAudio] arrives from a tapped alert notification: the app raised it *because it heard
- * something*, so the parent lands with the sound already on rather than hunting for the
- * control while the reason for the alert passes. [opened] changes on every opening, because
- * the screen is reused: a second alert tapped for the camera already showing changes nothing
- * else, and would otherwise land on whatever the sound happened to be.
+ * The connection is not made here. [session] owns it, so that folding, rotating or resizing the
+ * device can replace this whole layout without a gap in the sound or a missed alert.
  */
 @OptIn(FlowPreview::class, ExperimentalComposeUiApi::class)
 @Composable
 fun LiveViewScreen(
-    endpoint: CameraEndpoint,
+    session: WatchSession,
     onBack: () -> Unit,
     night: Boolean = false,
     onNightChanged: (Boolean) -> Unit = {},
-    autoAudio: Boolean = false,
-    opened: Int = 0,
+    /** True while the camera list is beside the picture. */
+    besideList: Boolean = false,
+    /** Switches between the whole window and the list's side; null where there is no choice. */
+    onToggleFullScreen: (() -> Unit)? = null,
 ) {
-    // All keyed on the endpoint: the live view is now singleTop, so the same composition is
-    // reused when the parent switches cameras. Unkeyed, the new camera inherited the old
-    // one's status, latency and last error — which is the one lie this screen must not tell.
-    var status by remember(endpoint.id) { mutableStateOf(VideoStatus.CONNECTING) }
-    var cameraStatus by remember(endpoint.id) { mutableStateOf<ControlMessage.Status?>(null) }
-    var latencyMillis by remember(endpoint.id) { mutableStateOf<Long?>(null) }
+    // Everything that has to outlive this layout: the connection, the sound and the alerts.
+    // What is left here is how the picture is being looked at.
+    val endpoint = session.endpoint
     val settings = koinInject<AppSettings>()
-    var alert by remember(endpoint.id) { mutableStateOf<CameraAlert?>(null) }
-    var failure by remember(endpoint.id) { mutableStateOf<String?>(null) }
-    // The parent's standing preference, unless this view was opened *by* an alert — then the
-    // app heard something and sound is the reason they are here, whatever the setting says.
-    var audioOn by remember { mutableStateOf(autoAudio || settings.startWithSound) }
-    // True only while the sound is on because *an alert* turned it on. It is what lets
-    // "until quiet" undo its own switch-on without ever undoing the parent's: a parent who
-    // pressed Sound themselves is listening deliberately, and nothing here may mute that.
-    var listeningBecauseOfAlert by remember(endpoint.id) { mutableStateOf(false) }
-    LaunchedEffect(opened) {
-        if (!autoAudio) return@LaunchedEffect
-        audioOn = true
-        listeningBecauseOfAlert = false
-    }
-    // Whether the control channel is delivering, which is a different fact from whether
-    // pictures are. Between them they answer "is this monitor working".
-    var controlUp by remember(endpoint.id) { mutableStateOf(false) }
-    // Counts control reconnects. In the browser this is the only sign the camera went away and
-    // came back: the picture is an <img>, which freezes on its last frame and says nothing.
-    var streamEpoch by remember(endpoint.id) { mutableIntStateOf(0) }
+    val status = session.status
+    val cameraStatus = session.cameraStatus
+    val latencyMillis = session.latencyMillis
+    val alert = session.alert
+    val failure = session.failure
+    val audioOn = session.audioOn
+    val heardLevel = session.heardLevel
+    val alertHistory = session.alertHistory
     // Rotation, on this screen only.
     //
     // The camera phone is propped against a cot rail, wedged under a mattress or taped to a
     // shelf, and whichever way *it* thinks is up is frequently not the way the room is.
     // Turning the picture here costs nothing and asks nothing of the nursery device — and it
     // is the viewer, not the camera, that knows which way the parent is holding their phone.
-    var spin by remember(endpoint.id) { mutableStateOf(0) }
+    var spin by session.view::spin
     // Held here rather than in the pane, because a television has no pinch and drives this
     // from buttons in the rail. Same state either way, two ways of changing it.
-    var zoom by remember(endpoint.id) { mutableStateOf(1f) }
-    var pan by remember(endpoint.id) { mutableStateOf(Offset.Zero) }
-    var viewport by remember(endpoint.id) { mutableStateOf(IntSize.Zero) }
+    var zoom by session.view::zoom
+    var pan by session.view::pan
+    var viewport by session.view::viewport
 
     // Clamped in one place, whichever control moved it. A zoom applied from a button can
     // shrink the picture out from under a pan in a way a pinch never does, so the two are
@@ -219,32 +193,14 @@ fun LiveViewScreen(
         val maxY = (viewport.height * (atZoom - 1f)) / 2f
         return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
     }
-    var lastLoudAt by remember(endpoint.id) { mutableStateOf(0L) }
     var controlsVisible by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableStateOf(nowMillis()) }
-    var frameAspect by remember(endpoint.id) { mutableStateOf(0f) }
-    var rotationHintSeen by remember(endpoint.id) { mutableStateOf(false) }
-
-    // In-session only, never written to disk — the no-recording promise covers alert
-    // history as much as it covers video.
-    val alertHistory = remember(endpoint.id) { mutableStateListOf<CameraAlert>() }
-
-    // The rail's meter. Kept out of the camera's sensitivity entirely — this measures what
-    // arrived down the wire, not what the nursery decided was loud enough to report.
-    var heardLevel by remember(endpoint.id) { mutableStateOf(0f) }
-    val heardMeter = remember(endpoint.id) { SoundDetector() }
+    var frameAspect by session.view::frameAspect
+    var rotationHintSeen by session.view::rotationHintSeen
 
     // The control the remote starts on, and the one it is put back on if focus is ever lost.
     val soundAnchor = rememberFocusAnchor()
 
-    // Hoisted out of the control effect so the UI can send on it too — this is the channel a
-    // parent changes the nursery device's settings over, from wherever they are standing.
-    val outgoing = remember(endpoint.id) {
-        MutableSharedFlow<ControlMessage>(
-            extraBufferCapacity = 4,
-            onBufferOverflow = BufferOverflow.DROP_OLDEST,
-        )
-    }
     var showCameraControls by remember(endpoint.id) { mutableStateOf(false) }
 
     val battery = remember(
@@ -261,16 +217,6 @@ fun LiveViewScreen(
 
     val reducedMotion = LocalReducedMotion.current
     val window = rememberWindowClass()
-    val audioPlayer = remember(endpoint.id) { createAudioPlayer(AudioConfig()) }
-
-    // One client for the life of the screen, not one per toggle. "Until quiet" turns the
-    // sound on and off by itself now, and each cycle used to build and tear down a whole
-    // Ktor client — engine, thread pool and sockets — for a socket that lives for a minute.
-    val audioClient = remember(endpoint.id) { ViewerClient(endpoint) }
-    DisposableEffect(audioClient) {
-        onDispose { audioClient.close() }
-    }
-
     KeepScreenAwake(enabled = settings.keepScreenAwake)
 
     // The popup window, on the platforms that have one.
@@ -287,7 +233,8 @@ fun LiveViewScreen(
     LaunchedEffect(frameAspect) {
         if (frameAspect > 0f) PopupPlayer.setAspectRatio(frameAspect)
     }
-    val onPopup: (() -> Unit)? = if (PopupPlayer.isSupported) {
+    // Not beside the list, where the row is short and the picture is already sharing the window.
+    val onPopup: (() -> Unit)? = if (PopupPlayer.isSupported && !besideList) {
         {
             PopupPlayer.enter()
             lastInteraction = nowMillis()
@@ -296,33 +243,14 @@ fun LiveViewScreen(
         null
     }
 
-    // The watching session on the Lock Screen and in the Dynamic Island, for exactly as long
-    // as this screen is up. Keyed on the endpoint so switching cameras ends one session and
-    // starts another rather than relabelling the first.
-    DisposableEffect(endpoint.id) {
-        liveSessions.startViewing(endpoint)
-        // And the foreground service that keeps this device *allowed* to watch once the
-        // parent switches app. The live session above is only a surface to look at; without
-        // this the sockets behind it are frozen the moment the app leaves the screen.
-        PlatformViewingSession.begin(endpoint.name)
-        onDispose {
-            liveSessions.stopViewing()
-            PlatformViewingSession.end()
-        }
-    }
-
-    // The status chip's own words, so a glance at the phone face-down on the bed and a glance
-    // at the app say the same thing. This is also how an alert reaches the Lock Screen: the
-    // running session is updated in place rather than a second notification being posted on
-    // top of it — see [raiseAlert].
-    //
-    // A snapshotFlow, not an effect keyed on the two. Compose stops recomposing while the app
-    // is off the screen, and a keyed effect only restarts when it is recomposed — so the Lock
-    // Screen, which is read precisely when the app is not showing, stopped being updated the
-    // moment it was needed. The same goes for the sound and banner effects below.
-    LaunchedEffect(endpoint.id) {
-        snapshotFlow { status.describe().first to alert?.oneLine }.collect { (label, line) ->
-            liveSessions.updateViewing(statusLabel = label, alert = line)
+    // Whatever was focusable inside a banner that has just left the composition, the remote ends
+    // up back on the Sound control rather than nowhere. Cheap, and the failure it prevents is a
+    // television whose remote stops working entirely.
+    if (isTelevision) {
+        LaunchedEffect(session) {
+            snapshotFlow { session.alert == null }.drop(1).collect { gone ->
+                if (gone) runCatching { soundAnchor.requestFocus() }
+            }
         }
     }
 
@@ -338,244 +266,9 @@ fun LiveViewScreen(
     // bring anything back.
     LaunchedEffect(lastInteraction) { controlsVisible = true }
 
-    // Control channel: status, alerts, and a round-trip ping that doubles as the
-    // connection's health check.
-    LaunchedEffect(endpoint.id) {
-        val client = ViewerClient(endpoint)
-        val pinger = launch {
-            while (true) {
-                delay(PING_INTERVAL_MILLIS)
-                outgoing.emit(ControlMessage.Ping(nowMillis()))
-            }
-        }
-        // Status arrives every two seconds, and writing the list to disk on each was some
-        // fifteen thousand writes a night to say the same thing.
-        var rememberedAs: String? = null
-        var sessions = 0
-        try {
-            while (true) {
-                runCatching {
-                    // A camera that loses power never closes its socket. It answers a ping
-                    // every five seconds, so three missed is a dead link rather than a slow
-                    // one, and the way back is to reconnect.
-                    client.control(outgoing).timeout(CONTROL_SILENCE).collect { message ->
-                        if (!controlUp) {
-                            controlUp = true
-                            if (sessions++ > 0) streamEpoch++
-                        }
-                        when (message) {
-                            is ControlMessage.Status -> {
-                                cameraStatus = message
-                                // Remembered only once a camera has actually answered, and
-                                // under the name it calls itself. An address that refused is
-                                // not worth offering tomorrow, and "Nursery" is a great deal
-                                // easier to recognise than 192.168.1.42.
-                                val name = message.deviceName.ifBlank { endpoint.name }
-                                if (name != rememberedAs) {
-                                    rememberedAs = name
-                                    settings.rememberCamera(
-                                        name = name,
-                                        host = endpoint.host,
-                                        port = endpoint.port,
-                                        atMillis = nowMillis(),
-                                    )
-                                }
-                            }
-                            is ControlMessage.Pong ->
-                                latencyMillis = nowMillis() - message.nonce
-                            is ControlMessage.MotionEvent -> {
-                                val raised = CameraAlert(
-                                    kind = AlertKind.MOTION,
-                                    // This device's clock, not the camera's. The parent
-                                    // compares it with the time on this screen, and an old
-                                    // phone kept offline drifts by minutes.
-                                    atMillis = nowMillis(),
-                                    magnitude = message.intensity,
-                                )
-                                alert = raised
-                                alertHistory.record(raised)
-                                raiseAlert(
-                                    endpoint.named(cameraStatus),
-                                    raised,
-                                    settings.motionAlerts,
-                                )
-                                if (settings.listenOnAlert != ListenOnAlert.OFF && !audioOn) {
-                                    audioOn = true
-                                    listeningBecauseOfAlert = true
-                                }
-                                lastLoudAt = nowMillis()
-                            }
-                            is ControlMessage.SoundEvent -> {
-                                val raised = CameraAlert(
-                                    kind = AlertKind.SOUND,
-                                    atMillis = nowMillis(),
-                                    magnitude = message.level,
-                                )
-                                alert = raised
-                                alertHistory.record(raised)
-                                raiseAlert(
-                                    endpoint.named(cameraStatus),
-                                    raised,
-                                    settings.soundAlerts,
-                                )
-                                // The whole point of the setting: the app has just said it
-                                // heard something, and hearing it is the next thing the
-                                // parent wants — before they have crossed the room to the
-                                // remote, by which time it has usually stopped.
-                                if (settings.listenOnAlert != ListenOnAlert.OFF && !audioOn) {
-                                    audioOn = true
-                                    listeningBecauseOfAlert = true
-                                }
-                                lastLoudAt = nowMillis()
-                            }
-                            else -> Unit
-                        }
-                    }
-                }
-                controlUp = false
-                latencyMillis = null
-                // Readings of a room nobody is measuring any more. "Movement 0%" from a camera
-                // that is gone reads as a quiet baby.
-                cameraStatus = cameraStatus?.copy(
-                    batteryPercent = -1,
-                    temperatureC = -1f,
-                    soundLevel = -1f,
-                    motionLevel = -1f,
-                )
-                delay(RECONNECT_DELAY_MILLIS)
-            }
-        } finally {
-            pinger.cancel()
-            client.close()
-        }
-    }
-
-    // The alert the camera cannot send: that it has gone.
-    //
-    // Everything else here fails quietly — a chip changes, the picture dims — and a parent who
-    // is asleep sees none of it. Only after the camera has worked once, because a camera that
-    // never answered is being looked at; and only after half a minute, because WiFi blinks.
-    //
-    // Counted in ticks rather than read off the clock: a phone that was suspended for an hour
-    // would otherwise wake up, see an hour of silence and announce a fault that is its own.
-    LaunchedEffect(endpoint.id) {
-        var worked = false
-        var badTicks = 0
-        while (true) {
-            delay(HEALTH_TICK_MILLIS)
-            if (controlUp && status == VideoStatus.LIVE) {
-                worked = true
-                badTicks = 0
-                continue
-            }
-            if (!worked || ++badTicks != HEALTH_BAD_TICKS) continue
-            val lost = CameraAlert(AlertKind.CONNECTION, nowMillis(), magnitude = 0f)
-            alert = lost
-            alertHistory.record(lost)
-            // A parent who has turned both kinds off has asked not to be interrupted at all.
-            raiseAlert(
-                endpoint.named(cameraStatus),
-                lost,
-                settings.motionAlerts || settings.soundAlerts,
-            )
-        }
-    }
-
-    // Keyed on the alert itself, so a second event replaces the first *and* restarts the
-    // dwell. It clears itself after five seconds whether or not anybody presses "Got it" —
-    // the banner covers the top of the picture, and on a television nobody is going to walk
-    // over and dismiss it, so a banner that waits to be acknowledged is a banner sitting
-    // over the cot all night. Five seconds is long enough to read two short lines.
-    // The event stays in the history either way, and in the notification shade.
-    LaunchedEffect(endpoint.id) {
-        snapshotFlow { alert }.collectLatest { shown ->
-            if (shown == null) return@collectLatest
-            delay(ALERT_VISIBLE_MILLIS)
-            alert = null
-            // Belt and braces with [skipDpadFocus] on the banner's action: whatever else may
-            // have been focusable inside a banner that has just left the composition, the
-            // remote ends up back on the Sound control rather than nowhere. Cheap, and the
-            // failure it prevents is a television whose remote stops working entirely.
-            if (isTelevision) runCatching { soundAnchor.requestFocus() }
-        }
-    }
-
-    // Audio reconnects on its own like the video does: a socket dropped by a roaming phone
-    // used to leave sound dead until the parent noticed and toggled it twice.
-    LaunchedEffect(endpoint.id) {
-        val player = audioPlayer
-        snapshotFlow { audioOn }.collectLatest { on ->
-            if (!on || player == null) {
-                heardLevel = 0f
-                return@collectLatest
-            }
-            // Off the main thread, and this is not a nicety — it is why the app froze.
-            //
-            // A LaunchedEffect body runs on the composition's dispatcher, which on Android is
-            // the UI thread, and `collect` runs its lambda in the *collector's* context. So
-            // every audio chunk was calling AudioTrack.write() on the main thread, and in
-            // MODE_STREAM that call blocks until the track has room — about a tenth of a second,
-            // ten times a second, for as long as the sound was on. The RMS pass over each chunk
-            // was on the main thread too. The UI thread was starved from the moment sound
-            // started: the picture juddered, the remote stopped responding, and Android
-            // eventually killed the app for not answering.
-            //
-            // It was always broken; it only became easy to hit when an alert started turning the
-            // sound on by itself.
-            withContext(Dispatchers.Default) {
-                player.start()
-                try {
-                    while (true) {
-                        runCatching {
-                            audioClient.audioChunks().timeout(CONTROL_SILENCE).collect { chunk ->
-                                player.write(chunk)
-                                // Measured off the chunks already on their way to the speaker,
-                                // with the same detector the camera runs. It reports what *this*
-                                // device is hearing, which is the honest reading for a rail on
-                                // the far end of a network — and it costs one pass over a buffer
-                                // that has already been decoded and copied.
-                                heardMeter.submit(chunk, nowMillis())
-                                // Snapshot state is safe to write from any thread; Compose
-                                // schedules the recomposition itself.
-                                heardLevel = heardMeter.lastLevel
-                                // The clock "until quiet" runs against. Anything above the floor
-                                // counts as the room still being awake — this is deliberately a
-                                // lower bar than the camera's alert threshold, so a baby who has
-                                // settled to grizzling does not get the speaker cut mid-grizzle.
-                                if (heardMeter.lastLevel >= QUIET_LEVEL) lastLoudAt = nowMillis()
-                            }
-                        }
-                        delay(RECONNECT_DELAY_MILLIS)
-                    }
-                } finally {
-                    player.stop()
-                    heardLevel = 0f
-                }
-            }
-        }
-    }
-
-    // "Until quiet": the sound an alert switched on turns itself off again once the nursery
-    // has been still for a while. Only ever the sound *this* turned on — [listeningBecauseOfAlert]
-    // is cleared the moment the parent touches the control, so a deliberate listen is never
-    // cut short.
-    LaunchedEffect(endpoint.id) {
-        snapshotFlow { listeningBecauseOfAlert && audioOn }.collectLatest { borrowed ->
-            if (!borrowed) return@collectLatest
-            if (settings.listenOnAlert != ListenOnAlert.UNTIL_QUIET) return@collectLatest
-            while (true) {
-                delay(QUIET_CHECK_MILLIS)
-                if (nowMillis() - lastLoudAt < QUIET_FOR_MILLIS) continue
-                audioOn = false
-                listeningBecauseOfAlert = false
-                return@collectLatest
-            }
-        }
-    }
-
-    DisposableEffect(audioPlayer) {
-        onDispose { audioPlayer?.stop() }
-    }
+    // Half folded on a table: the picture on the half that stands up, everything else on the half
+    // that lies flat.
+    val standing = rememberFold().standing.takeIf { !besideList && !inPopup && !videoRendersBehindUi }
 
     // On web the video is a DOM element layered over the Compose canvas — which is not
     // transparent — so anything drawn underneath it would be invisible. There the video
@@ -593,7 +286,12 @@ fun LiveViewScreen(
     // screen on the phone layout with auto-hiding chrome and no rail at all.
     // Nothing but the picture in the popup window. At a couple of hundred dp the rail is
     // wider than the window and the bar covers the cot, and neither can be read anyway.
+    // Nor beside the camera list: three columns leave the picture the narrowest of them.
     val railPresent = (isTelevision || window == WindowClass.EXPANDED) &&
+        !besideList &&
+        // Asked for the picture at its biggest, a window this narrow cannot spare a third.
+        (onToggleFullScreen == null || windowWidth() >= ROOMY_WIDTH) &&
+        standing == null &&
         !videoIsSeparateLayer &&
         !inPopup
     // Always, except in the popup. See the effect above.
@@ -624,14 +322,14 @@ fun LiveViewScreen(
         rotationHintSeen = true
     }
 
-    val audioAvailable = audioPlayer != null && cameraStatus?.audioAvailable != false
+    val audioAvailable = session.audioSupported && cameraStatus?.audioAvailable != false
 
     val hiddenWarning = if (BackgroundAccess.alertsNeedSoundWhenHidden) {
         hiddenAlertsWarning(
             alertsWanted = settings.motionAlerts || settings.soundAlerts,
             soundAvailable = audioAvailable,
             soundOn = audioOn,
-            soundWillStop = listeningBecauseOfAlert &&
+            soundWillStop = session.listeningBecauseOfAlert &&
                 settings.listenOnAlert == ListenOnAlert.UNTIL_QUIET,
         )
     } else {
@@ -653,10 +351,21 @@ fun LiveViewScreen(
     BackHandler(enabled = showCameraControls && !inPopup) { showCameraControls = false }
 
     Box(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxSize().background(Color.Black)) {
+    // A desktop window has more room than a tablet and a pointer that never has to reach, so
+    // the rail takes the extra width rather than the picture.
+    val railWidth = if (windowWidth() >= DESKTOP_WIDTH) DESKTOP_RAIL else RAIL_WIDTH
+    // A box with the picture padded out of the way, rather than a row or a column of the two.
+    // Swapping one container for another rebuilds what is inside it, and what is inside it is
+    // the video stream.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         LivePane(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = when {
+                standing != null -> Modifier.fillMaxWidth().height(standing.start)
+                railPresent -> Modifier.fillMaxSize().padding(end = railWidth)
+                else -> Modifier.fillMaxSize()
+            },
             endpoint = endpoint,
+            feed = session.feed,
             status = status,
             latencyMillis = latencyMillis,
             cameraStatus = cameraStatus,
@@ -670,13 +379,13 @@ fun LiveViewScreen(
             alert = if (inPopup) null else alert,
             audioOn = audioOn,
             audioAvailable = audioAvailable,
-            audioSupported = audioPlayer != null,
+            audioSupported = session.audioSupported,
             hiddenWarning = hiddenWarning,
             chromeVisible = chromeAlwaysVisible,
             statusTone = status.describe().second,
             suggestRotation = suggestRotation,
             videoIsSeparateLayer = videoIsSeparateLayer,
-            streamEpoch = streamEpoch,
+            streamEpoch = session.streamEpoch,
             spin = spin,
             zoom = zoom,
             pan = pan,
@@ -685,12 +394,15 @@ fun LiveViewScreen(
                 pan = clampedPan(pan, it)
             },
             onPanChange = { pan = clampedPan(it, zoom) },
-            onViewport = { viewport = it },
+            onViewport = {
+                viewport = it
+                pan = clampedPan(pan, zoom)
+            },
             // The data-saver setting, asked of the camera rather than applied here.
             maxFps = settings.dataSaverFps,
             reducedMotion = reducedMotion,
             night = night,
-            railPresent = railPresent,
+            railPresent = railPresent || standing != null,
             // Reaching for the moon is a reason to keep the chrome up, not a reason to let
             // it hide: the parent has just told us they are looking at the screen.
             onNightChanged = {
@@ -699,16 +411,13 @@ fun LiveViewScreen(
             },
             // "Got it" clears the banner and nothing else. The event stays in the history,
             // because a parent who acknowledged an alert has not thereby forgotten it.
-            onDismissAlert = { alert = null },
-            onStatus = { status = it },
-            onError = { failure = it },
+            onDismissAlert = session::dismissAlert,
+            onStatus = { session.status = it },
+            onError = { session.failure = it },
             onAspectRatio = { frameAspect = it },
             onTouch = { lastInteraction = nowMillis() },
             onToggleAudio = {
-                audioOn = !audioOn
-                // The parent has taken the decision back. Whatever an alert did, this is now
-                // their setting until they change it again.
-                listeningBecauseOfAlert = false
+                session.toggleSound()
                 lastInteraction = nowMillis()
             },
             // Only once the camera has told us what it currently is: a panel of controls
@@ -723,13 +432,25 @@ fun LiveViewScreen(
                 lastInteraction = nowMillis()
             },
             onPopup = onPopup,
+            besideList = besideList,
+            onToggleFullScreen = onToggleFullScreen,
             onBack = onBack,
         )
 
         // Above 840dp the chrome stops floating over the picture and becomes a rail beside
         // it, so nothing ever overlaps the frame.
-        if (railPresent) {
+        if (railPresent || standing != null) {
             SideRail(
+                modifier = if (standing != null) {
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = standing.end)
+                        .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                } else {
+                    Modifier.align(Alignment.CenterEnd).width(railWidth).fillMaxHeight()
+                },
+                lyingFlat = standing != null,
+                onToggleFullScreen = onToggleFullScreen,
                 status = cameraStatus,
                 soundAnchor = soundAnchor,
                 onCameraControls = if (cameraStatus != null) {
@@ -766,15 +487,11 @@ fun LiveViewScreen(
                 level = heardLevel,
                 audioOn = audioOn,
                 audioAvailable = audioAvailable,
-                audioSupported = audioPlayer != null,
+                audioSupported = session.audioSupported,
                 night = night,
-                // A desktop window has more room than a tablet and a pointer that never
-                // has to reach, so the rail takes the extra width rather than the picture.
-                width = if (windowWidth() >= DESKTOP_WIDTH) DESKTOP_RAIL else RAIL_WIDTH,
                 onNightChanged = onNightChanged,
                 onToggleAudio = {
-                    audioOn = !audioOn
-                    listeningBecauseOfAlert = false
+                    session.toggleSound()
                     lastInteraction = nowMillis()
                 },
                 onPopup = onPopup,
@@ -791,7 +508,7 @@ fun LiveViewScreen(
                 // arriving here, and with the sound off there is nothing arriving to read.
                 roomLevel = heardLevel.takeIf { audioOn && audioAvailable },
                 onDismiss = { showCameraControls = false },
-                onChange = { change -> outgoing.tryEmit(change) },
+                onChange = { change -> session.send(change) },
             )
         }
     }
@@ -809,6 +526,7 @@ fun LiveViewScreen(
 private fun LivePane(
     modifier: Modifier,
     endpoint: CameraEndpoint,
+    feed: VideoFeed,
     status: VideoStatus,
     latencyMillis: Long?,
     cameraStatus: ControlMessage.Status?,
@@ -844,6 +562,8 @@ private fun LivePane(
     onCameraControls: (() -> Unit)?,
     onRotate: () -> Unit,
     onPopup: (() -> Unit)?,
+    besideList: Boolean,
+    onToggleFullScreen: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     Box(
@@ -883,6 +603,7 @@ private fun LivePane(
         key(if (videoIsSeparateLayer) streamEpoch else 0) {
         MjpegVideo(
             endpoint = endpoint,
+            feed = feed,
             maxFps = maxFps,
             modifier = if (videoIsSeparateLayer) {
                 Modifier.fillMaxSize().padding(top = 56.dp, bottom = 88.dp)
@@ -971,6 +692,7 @@ private fun LivePane(
                 // The rail owns the moon where there is a rail. Two of them on one screen
                 // is two controls for one boolean.
                 showMoon = !railPresent,
+                framed = besideList,
                 onNightChanged = onNightChanged,
             )
         }
@@ -1058,6 +780,9 @@ private fun LivePane(
                     audioSupported = audioSupported,
                     fullWidth = videoIsSeparateLayer,
                     onToggleAudio = onToggleAudio,
+                    mark = endpoint,
+                    besideList = besideList,
+                    onToggleFullScreen = onToggleFullScreen,
                     onPopup = onPopup,
                     onBack = onBack,
                 )
@@ -1075,6 +800,8 @@ private fun TopChrome(
     hiddenWarning: String?,
     night: Boolean,
     showMoon: Boolean,
+    /** In a pane, where no status bar holds this off the edge. */
+    framed: Boolean,
     onNightChanged: (Boolean) -> Unit,
 ) {
     Row(
@@ -1083,7 +810,7 @@ private fun TopChrome(
             .safeDrawingPadding()
             // Held off the *screen* edges, not the picture's. Portrait and landscape frames
             // then share one layout, and neither crops the chrome off with the frame.
-            .padding(horizontal = CHROME_INSET, vertical = Space.xxs),
+            .padding(horizontal = CHROME_INSET, vertical = if (framed) Space.md else Space.xxs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
@@ -1227,6 +954,9 @@ private fun BottomBar(
     audioSupported: Boolean,
     fullWidth: Boolean,
     onToggleAudio: () -> Unit,
+    mark: CameraEndpoint,
+    besideList: Boolean,
+    onToggleFullScreen: (() -> Unit)?,
     onPopup: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
@@ -1259,7 +989,7 @@ private fun BottomBar(
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BarIdentity(name, address, battery, Modifier.weight(1f))
+                    BarIdentity(mark, name, address, battery, Modifier.weight(1f))
                 }
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1274,6 +1004,8 @@ private fun BottomBar(
                         onRotate = onRotate,
                         onCameraControls = onCameraControls,
                         onPopup = onPopup,
+                        besideList = besideList,
+                        onToggleFullScreen = onToggleFullScreen,
                         onBack = onBack,
                     )
                 }
@@ -1284,7 +1016,7 @@ private fun BottomBar(
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BarIdentity(name, address, battery, Modifier.weight(1f))
+                BarIdentity(mark, name, address, battery, Modifier.weight(1f))
                 BarControls(
                     audioOn = audioOn,
                     audioAvailable = audioAvailable,
@@ -1293,6 +1025,8 @@ private fun BottomBar(
                     onRotate = onRotate,
                     onCameraControls = onCameraControls,
                     onPopup = onPopup,
+                    besideList = besideList,
+                    onToggleFullScreen = onToggleFullScreen,
                     onBack = onBack,
                 )
             }
@@ -1303,6 +1037,7 @@ private fun BottomBar(
 /** Which camera this is, where it lives, and how much battery it has left. */
 @Composable
 private fun BarIdentity(
+    mark: CameraEndpoint,
     name: String,
     address: String,
     battery: BatteryState,
@@ -1314,6 +1049,7 @@ private fun BarIdentity(
             fill = BmpTheme.tints.lemon.fill,
             contentColor = BmpTheme.tints.lemon.glyph,
             size = PlateSize.row,
+            modifier = Modifier.shared(mark.sharedMark()),
         )
         Spacer(Modifier.size(Space.sm))
         Column(Modifier.weight(1f)) {
@@ -1328,7 +1064,7 @@ private fun BarIdentity(
                     // Gives up space to the battery rather than taking all of it: an
                     // unweighted name left the battery a column a few pixels wide, which it
                     // filled one character per line.
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).shared(mark.sharedName()),
                 )
                 BatteryLabel(battery, Modifier.padding(start = Space.xs))
             }
@@ -1355,6 +1091,8 @@ private fun BarControls(
     onRotate: () -> Unit,
     onCameraControls: (() -> Unit)?,
     onPopup: (() -> Unit)?,
+    besideList: Boolean,
+    onToggleFullScreen: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     if (audioSupported) {
@@ -1412,6 +1150,10 @@ private fun BarControls(
         }
     }
 
+    if (onToggleFullScreen != null) {
+        FullScreenButton(besideList = besideList, onClick = onToggleFullScreen)
+    }
+
     val closeInteraction = remember { MutableInteractionSource() }
     // A cross, like the rail's. The word was the widest thing in a row of glyphs — three
     // button-widths spent on the one control every parent already knows the shape of — and it
@@ -1424,6 +1166,24 @@ private fun BarControls(
         Icon(
             imageVector = BmpIcons.Close,
             contentDescription = "Close the live view",
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(SOUND_ICON),
+        )
+    }
+}
+
+/** Gives the picture the window, or gives the list its side of it back. */
+@Composable
+private fun FullScreenButton(besideList: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = Modifier.size(BAR_ICON_BUTTON).focusRing(interaction, CircleShape),
+    ) {
+        Icon(
+            imageVector = if (besideList) BmpIcons.Expand else BmpIcons.Shrink,
+            contentDescription = if (besideList) "Hide the camera list" else "Show the camera list",
             tint = MaterialTheme.colorScheme.secondary,
             modifier = Modifier.size(SOUND_ICON),
         )
@@ -1762,21 +1522,16 @@ private fun SideRail(
     audioAvailable: Boolean,
     audioSupported: Boolean,
     night: Boolean,
-    width: Dp,
     onNightChanged: (Boolean) -> Unit,
     onToggleAudio: () -> Unit,
     onPopup: (() -> Unit)?,
     onBack: () -> Unit,
+    /** The lower half of a phone folded on a table: wide and short, where a rail is tall. */
+    lyingFlat: Boolean,
+    onToggleFullScreen: (() -> Unit)?,
+    modifier: Modifier,
 ) {
-    Column(
-        Modifier
-            .width(width)
-            .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.background)
-            .border(CARD_BORDER, MaterialTheme.colorScheme.outlineVariant)
-            .safeDrawingPadding()
-            .padding(horizontal = Space.xl, vertical = RAIL_V_PADDING),
-    ) {
+    val identity = @Composable {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1792,6 +1547,7 @@ private fun SideRail(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = name,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = RAIL_NAME),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1809,11 +1565,31 @@ private fun SideRail(
             Spacer(Modifier.size(Space.xs))
             // A tablet left on a counter overnight is the strongest case for night mode in
             // the product — it is the one screen that stays on for eight hours.
+            // Up here because the row below has to leave Sound room to say which way it is set.
+            if (onPopup != null) {
+                val interaction = remember { MutableInteractionSource() }
+                IconButton(
+                    onClick = onPopup,
+                    interactionSource = interaction,
+                    modifier = Modifier.size(BAR_ICON_BUTTON).focusRing(interaction, CircleShape),
+                ) {
+                    Icon(
+                        imageVector = BmpIcons.Popup,
+                        contentDescription = "Watch in a small window",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(SOUND_ICON),
+                    )
+                }
+            }
+            if (onToggleFullScreen != null) {
+                FullScreenButton(besideList = false, onClick = onToggleFullScreen)
+            }
             MoonButton(night = night, onNightChanged = onNightChanged)
         }
 
-        Spacer(Modifier.height(RAIL_GAP))
+    }
 
+    val room = @Composable {
         RailCard(
             title = "The room right now",
             fill = MaterialTheme.colorScheme.surface,
@@ -1865,8 +1641,9 @@ private fun SideRail(
             )
         }
 
-        Spacer(Modifier.height(RAIL_GAP))
+    }
 
+    val events: @Composable ColumnScope.() -> Unit = {
         val lemon = BmpTheme.tints.lemon
         // The card takes whatever height is left and no more.
         //
@@ -1980,6 +1757,9 @@ private fun SideRail(
 
         Spacer(Modifier.height(Space.xs))
 
+    }
+
+    val controls = @Composable {
         // Zoom and pan on one row: out, the four directions, in.
         //
         // The factor used to be printed in the middle and it was not worth the width — a
@@ -2064,13 +1844,6 @@ private fun SideRail(
                     onClick = onCameraControls,
                 )
             }
-            if (onPopup != null) {
-                RailIconButton(
-                    icon = BmpIcons.Popup,
-                    description = "Watch in a small window",
-                    onClick = onPopup,
-                )
-            }
             if (audioSupported) {
                 RailSoundButton(
                     on = audioOn,
@@ -2086,6 +1859,36 @@ private fun SideRail(
                 description = "Close the live view",
                 onClick = onBack,
             )
+        }
+    }
+
+    val ground = modifier
+        .background(MaterialTheme.colorScheme.background)
+        .border(CARD_BORDER, MaterialTheme.colorScheme.outlineVariant)
+        .safeDrawingPadding()
+    if (lyingFlat) {
+        Row(
+            ground.padding(horizontal = Space.xl, vertical = Space.sm),
+            horizontalArrangement = Arrangement.spacedBy(Space.xl),
+        ) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                identity()
+                Spacer(Modifier.height(RAIL_GAP))
+                room()
+            }
+            Column(Modifier.weight(1f)) {
+                events()
+                controls()
+            }
+        }
+    } else {
+        Column(ground.padding(horizontal = Space.xl, vertical = RAIL_V_PADDING)) {
+            identity()
+            Spacer(Modifier.height(RAIL_GAP))
+            room()
+            Spacer(Modifier.height(RAIL_GAP))
+            events()
+            controls()
         }
     }
 }
@@ -2286,36 +2089,7 @@ private fun clockTime(atMillis: Long): String {
     return "$hour:$minute"
 }
 
-private fun CameraEndpoint.named(status: ControlMessage.Status?): CameraEndpoint {
-    val reported = status?.deviceName?.takeIf { it.isNotBlank() } ?: return this
-    return if (reported == name) this else copy(name = reported)
-}
-
-/**
- * Puts a motion or sound alert in front of the parent, on every surface at once.
- *
- * Both, deliberately, and not one or the other. Updating the live session changes what the
- * Lock Screen and the Dynamic Island show, but it makes no sound and no haptic — ActivityKit
- * updates are silent, and the library's bridge exposes no alert configuration — so a session
- * on its own reaches a parent who is looking and nobody else. The notification is what reaches
- * a parent who is asleep. The session then carries the same alert onward, staying current
- * after the banner has been dismissed.
- */
-private fun raiseAlert(endpoint: CameraEndpoint, alert: CameraAlert, notify: Boolean) {
-    // The in-app banner and the history are unconditional — they are the screen doing its
-    // job. Only the system notification is a preference, because it is the only part that
-    // interrupts a parent who did not ask to be interrupted.
-    if (!notify) return
-    notifyAlert(endpoint, alert)
-}
-
-/** Newest first, capped — this is a glance-at list, not a log. */
-private fun MutableList<CameraAlert>.record(alert: CameraAlert) {
-    add(0, alert)
-    while (size > ALERT_HISTORY_MAX) removeAt(lastIndex)
-}
-
-private fun VideoStatus.describe(): Pair<String, StatusTone> = when (this) {
+internal fun VideoStatus.describe(): Pair<String, StatusTone> = when (this) {
     VideoStatus.CONNECTING -> "Connecting" to StatusTone.WAITING
     VideoStatus.LIVE -> "Live" to StatusTone.LIVE
     VideoStatus.RECONNECTING -> "Reconnecting" to StatusTone.WAITING
@@ -2351,6 +2125,7 @@ private val RAIL_WIDTH = 352.dp
 /** A desktop window has more room and a pointer that never has to reach. */
 private val DESKTOP_RAIL = 400.dp
 private val DESKTOP_WIDTH = 1200.dp
+private val ROOMY_WIDTH = 1000.dp
 
 private val RAIL_V_PADDING = 26.dp
 private val RAIL_GAP = 14.dp
@@ -2443,7 +2218,6 @@ private val SOUND_ICON = 16.dp
 
 /** A 10dp slide on a banner around 66dp tall. */
 private const val BANNER_SLIDE_DIVISOR = 6
-private const val ALERT_HISTORY_MAX = 20
 /** Where JPEG blocks take over from the baby. */
 private const val MAX_ZOOM = 4f
 
@@ -2454,25 +2228,7 @@ private const val ZOOM_STEP = 0.5f
 private const val PAN_STEP = 0.2f
 
 private const val STALE_FRAME_ALPHA = 0.3f
-private const val PING_INTERVAL_MILLIS = 5000L
 
-/** Three pings unanswered. */
-private val CONTROL_SILENCE = 15.seconds
 
-/** Six ticks of five seconds: half a minute with nothing arriving. */
-private const val HEALTH_TICK_MILLIS = 5_000L
-private const val HEALTH_BAD_TICKS = 6
 
-/**
- * How quiet counts as quiet, and for how long.
- *
- * Thirty seconds rather than a few: a baby who has gone back to sleep does it in fits, and a
- * speaker that cuts out after five seconds of silence and comes back on the next snuffle is
- * worse than one that simply stays on.
- */
-private const val QUIET_LEVEL = 0.02f
-private const val QUIET_FOR_MILLIS = 30_000L
-private const val QUIET_CHECK_MILLIS = 2_000L
 
-private const val RECONNECT_DELAY_MILLIS = 1500L
-private const val ALERT_VISIBLE_MILLIS = 5_000L

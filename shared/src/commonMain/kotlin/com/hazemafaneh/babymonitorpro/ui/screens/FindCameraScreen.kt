@@ -1,5 +1,10 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedName
+import com.hazemafaneh.babymonitorpro.ui.nav.sharedMark
+import com.hazemafaneh.babymonitorpro.ui.nav.shared
+import com.hazemafaneh.babymonitorpro.ui.nav.Shared
+import com.hazemafaneh.babymonitorpro.core.Role
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.foundation.background
@@ -99,6 +104,8 @@ import org.koin.compose.koinInject
 fun FindCameraScreen(
     onConnect: (CameraEndpoint) -> Unit,
     onBack: () -> Unit,
+    /** The camera on show beside this list, when there is one. */
+    watching: CameraEndpoint? = null,
 ) {
     val settings = koinInject<AppSettings>()
     val window = rememberWindowClass()
@@ -257,6 +264,7 @@ fun FindCameraScreen(
 
     Column(
         modifier = Modifier
+            .shared(Shared.RoleScreen(Role.VIEWER))
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
@@ -362,7 +370,7 @@ fun FindCameraScreen(
                                 // read as a set of buttons of equal weight; with one tinted
                                 // the eye lands on the camera most likely to be the answer
                                 // and can still see the others are the same kind of thing.
-                                highlighted = index == 0,
+                                highlighted = if (watching == null) index == 0 else camera.host == watching.host,
                                 onClick = { onConnect(camera) },
                             )
                         }
@@ -394,7 +402,7 @@ fun FindCameraScreen(
                                     port = camera.port,
                                     source = CameraEndpoint.Source.MANUAL,
                                 ),
-                                highlighted = false,
+                                highlighted = camera.host == watching?.host,
                                 onClick = {
                                     onConnect(
                                         CameraEndpoint(
@@ -682,11 +690,13 @@ private fun DiscoveredRow(
                 fill = MaterialTheme.colorScheme.surface,
                 contentColor = if (highlighted) lemon.glyph else MaterialTheme.colorScheme.onSurfaceVariant,
                 size = PlateSize.row,
+                modifier = Modifier.shared(camera.sharedMark()),
             )
             Spacer(Modifier.width(Space.sm))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = camera.name,
+                    modifier = Modifier.shared(camera.sharedName()),
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = ROW_NAME),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,

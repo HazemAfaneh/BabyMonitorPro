@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import com.hazemafaneh.babymonitorpro.ui.layout.WindowClass
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -219,20 +221,7 @@ fun SettingsScreen(
         broadcaster?.setSensitivity(motionSensitivity, soundSensitivity)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            // A column, not the whole width of a tablet: a label at one edge and its switch at
-            // the other, a foot apart, is a row the eye loses halfway across.
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .widthIn(max = CONTENT_MAX_WIDTH)
-            .fillMaxWidth()
-            .padding(horizontal = window.gutter())
-            .padding(vertical = tvOverscan()),
-    ) {
+    val header: @Composable ColumnScope.() -> Unit = {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -254,7 +243,9 @@ fun SettingsScreen(
                 }
             }
         }
+    }
 
+    val general: @Composable ColumnScope.() -> Unit = {
         // Whether the system will let this app keep working with the screen off. It belongs
         // above the switcher because it is neither a camera setting nor a viewer one: it is
         // the difference between a monitor that runs all night and one that stops quietly.
@@ -391,7 +382,9 @@ fun SettingsScreen(
                 }
             }
         }
+    }
 
+    val details: @Composable ColumnScope.() -> Unit = {
         if (supportsCameraRole && showing == SettingsSection.CAMERA) {
             SettingsSectionLabel("When this device is the camera")
 
@@ -919,6 +912,53 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(Space.xl))
     }
+
+    // Sections beside what they contain, once there is room for both to be read. Not on a
+    // television, where one column is one direction for the remote.
+    if (window == WindowClass.EXPANDED && !isTelevision) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .safeDrawingPadding()
+                .padding(horizontal = window.gutter()),
+        ) {
+            header()
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.xl)) {
+                Column(
+                    Modifier.width(SECTIONS_WIDTH).verticalScroll(rememberScrollState()),
+                    content = general,
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .widthIn(max = CONTENT_MAX_WIDTH),
+                    content = details,
+                )
+            }
+        }
+        return
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            // A column, not the whole width of a tablet: a label at one edge and its switch at
+            // the other, a foot apart, is a row the eye loses halfway across.
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = CONTENT_MAX_WIDTH)
+            .fillMaxWidth()
+            .padding(horizontal = window.gutter())
+            .padding(vertical = tvOverscan()),
+    ) {
+        header()
+        general()
+        details()
+    }
 }
 
 /** The two halves of this screen, one shown at a time. */
@@ -1382,6 +1422,7 @@ private val PRIVACY_ICON = 16.dp
 private val PRIVACY_V_PADDING = 15.dp
 private val PRIVACY_MAX_WIDTH = 640.dp
 private val CONTENT_MAX_WIDTH = 720.dp
+private val SECTIONS_WIDTH = 360.dp
 private val ROWS_H_PADDING = 18.dp
 private val ROWS_V_PADDING = 6.dp
 private val ROW_HEIGHT = 60.dp

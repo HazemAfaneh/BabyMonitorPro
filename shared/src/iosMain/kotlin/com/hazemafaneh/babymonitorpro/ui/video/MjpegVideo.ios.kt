@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.video
 
+import com.hazemafaneh.babymonitorpro.watch.VideoFeed
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +57,7 @@ import platform.UIKit.UIViewContentMode
 @Composable
 actual fun MjpegVideo(
     endpoint: CameraEndpoint,
+    feed: VideoFeed,
     modifier: Modifier,
     maxFps: Int?,
     onStatus: (VideoStatus) -> Unit,
@@ -75,13 +78,8 @@ actual fun MjpegVideo(
         }
     }
 
-    MjpegFrameLoop(
-        endpoint = endpoint,
-        maxFps = maxFps,
-        onStatus = onStatus,
-        onError = onError,
-        onFrame = onFrame,
-        render = { jpeg ->
+    LaunchedEffect(feed) {
+        feed.attach { jpeg ->
             val decoded = withContext(Dispatchers.Default) { decodeImmediately(jpeg) }
             if (decoded == null) {
                 false
@@ -101,8 +99,8 @@ actual fun MjpegVideo(
                 }
                 true
             }
-        },
-    )
+        }
+    }
 
     UIKitView(
         factory = { imageView },

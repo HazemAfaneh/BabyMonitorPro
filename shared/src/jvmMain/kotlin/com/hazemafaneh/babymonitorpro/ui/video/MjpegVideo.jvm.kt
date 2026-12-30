@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.video
 
+import com.hazemafaneh.babymonitorpro.watch.VideoFeed
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,7 @@ import kotlinx.coroutines.withContext
 @Composable
 actual fun MjpegVideo(
     endpoint: CameraEndpoint,
+    feed: VideoFeed,
     modifier: Modifier,
     maxFps: Int?,
     onStatus: (VideoStatus) -> Unit,
@@ -35,13 +38,8 @@ actual fun MjpegVideo(
     // Held outside the render lambda so the callback fires on a change, not per frame.
     var lastAspect by remember(endpoint.id) { mutableStateOf(0f) }
 
-    MjpegFrameLoop(
-        endpoint = endpoint,
-        maxFps = maxFps,
-        onStatus = onStatus,
-        onError = onError,
-        onFrame = onFrame,
-        render = { jpeg ->
+    LaunchedEffect(feed) {
+        feed.attach { jpeg ->
             val decoded = withContext(Dispatchers.Default) { decodeJpegFrame(jpeg) }
             if (decoded == null) {
                 false
@@ -55,8 +53,8 @@ actual fun MjpegVideo(
                 }
                 true
             }
-        },
-    )
+        }
+    }
 
     Box(modifier.background(Color.Black)) {
         frame?.let { bitmap ->
