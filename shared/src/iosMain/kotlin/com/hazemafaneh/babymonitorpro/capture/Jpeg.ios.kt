@@ -98,13 +98,6 @@ actual fun localIpv4Addresses(): List<String> {
     return addresses
 }
 
-/**
- * The same question asked towards a tailnet as well, by way of Tailscale's own resolver
- * address. With no VPN up that route is simply the WiFi one, which is already in the list.
- */
-actual fun allIpv4Addresses(): List<String> =
-    (localIpv4Addresses() + listOfNotNull(localAddressForRoute(TAILNET_PROBE))).distinct()
-
 @OptIn(ExperimentalForeignApi::class)
 private fun localAddressForRoute(target: String): String? {
     val targetOctets = target.split('.').mapNotNull { it.toIntOrNull() }
@@ -157,5 +150,4 @@ private fun hostToNetworkShort(port: Int): UShort =
     (((port and 0xFF) shl 8) or ((port shr 8) and 0xFF)).toUShort()
 
 private const val DISCARD_PORT = 9
-private const val TAILNET_PROBE = "100.100.100.100"
 private val ROUTE_PROBES = listOf("192.168.0.1", "10.0.0.1", "172.16.0.1")

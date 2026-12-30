@@ -19,8 +19,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Asks a list of addresses whether a camera is listening on them.
  *
- * This is how a camera on a tailnet is found, since multicast — and therefore mDNS — cannot
- * cross one. It is deliberately narrow: one port, one path, a short deadline, and a cap on
+ * This is how a camera is found on a WiFi that drops multicast, and mDNS with it. It is
+ * deliberately narrow: one port, one path, a short deadline, and a cap on
  * how many sockets are open at once. Anything that does not answer `/info` as this app within
  * the deadline is simply not there as far as the viewer is concerned.
  *
@@ -31,9 +31,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 class CameraProbe {
 
     private val client = cameraHttpClient { expectSuccess = false }
-
-    /** See [KNOWN_HOST_TIMEOUT_MILLIS]. */
-    val knownHostTimeoutMillis: Long get() = KNOWN_HOST_TIMEOUT_MILLIS
 
     /**
      * [ports] rather than one port, because the two ends of a pair are not always the same
@@ -106,23 +103,10 @@ class CameraProbe {
 
     private companion object {
         /**
-         * Short, because a tailnet peer that is up answers in tens of milliseconds and one
-         * that is not there never answers at all. Long enough to survive a WireGuard handshake
-         * on a sleepy link.
+         * Short, because a device on the same WiFi answers in tens of milliseconds and one
+         * that is not there never answers at all.
          */
         const val DEFAULT_TIMEOUT_MILLIS = 1200L
-
-        /**
-         * For the few hosts that have answered before.
-         *
-         * A swept address either answers at once or is not there, so 1.2s is generous. A named
-         * one is a different problem: a MagicDNS name has to be resolved through the VPN's own
-         * resolver and the tunnel to that peer may have to be built before the first byte
-         * moves, and that routinely takes longer than a second on a link that has been idle.
-         * The short deadline was therefore hanging up on the one host most likely to be the
-         * camera. There are only a handful of these, so the extra wait costs nothing.
-         */
-        const val KNOWN_HOST_TIMEOUT_MILLIS = 5_000L
 
         /**
          * Enough to get through the swept blocks without opening a socket per address.

@@ -7,9 +7,7 @@ import com.hazemafaneh.babymonitorpro.capture.isCameraAvailable
 import com.hazemafaneh.babymonitorpro.capture.isMicrophoneAvailable
 import com.hazemafaneh.babymonitorpro.capture.downscaleToGray
 import com.hazemafaneh.babymonitorpro.capture.hasMultipleCameras
-import com.hazemafaneh.babymonitorpro.capture.allIpv4Addresses
 import com.hazemafaneh.babymonitorpro.capture.localIpv4Addresses
-import com.hazemafaneh.babymonitorpro.discovery.Tailnet
 import com.hazemafaneh.babymonitorpro.client.ViewerClient
 import com.hazemafaneh.babymonitorpro.core.CameraEndpoint
 import com.hazemafaneh.babymonitorpro.core.nowMillis
@@ -175,10 +173,7 @@ class KtorBroadcaster : Broadcaster {
         _state.value = BroadcastState(
             running = true,
             viewerCount = 0,
-            // LAN addresses first, then any tailnet address this device holds. A parent
-            // pairing a device that will watch from outside the house needs the 100.x
-            // address, and it is not an address they can look up anywhere else on the phone.
-            addresses = localIpv4Addresses() + allIpv4Addresses().filter(Tailnet::isTailnetAddress),
+            addresses = localIpv4Addresses(),
             port = requested.port,
             videoActive = true,
             audioActive = micAvailable,

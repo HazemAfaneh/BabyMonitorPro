@@ -365,8 +365,7 @@ fun LiveViewScreen(
                                 // Remembered only once a camera has actually answered, and
                                 // under the name it calls itself. An address that refused is
                                 // not worth offering tomorrow, and "Nursery" is a great deal
-                                // easier to recognise than 100.87.4.19 — which is exactly the
-                                // address a tailnet gives you and discovery cannot find.
+                                // easier to recognise than 192.168.1.42.
                                 val name = message.deviceName.ifBlank { endpoint.name }
                                 if (name != rememberedAs) {
                                     rememberedAs = name

@@ -105,18 +105,11 @@ fun AboutScreen(modifier: Modifier = Modifier) {
 
             Spacer(Modifier.height(Space.sm))
 
-            AboutCard(title = "Away from home") {
+            AboutCard(title = "Only at home") {
                 AboutParagraph(
-                    "The app also works over Tailscale. Install it on both devices, sign in " +
-                        "to the same tailnet, and the nursery camera can be watched from " +
-                        "anywhere — still device to device, with nothing kept on a server in " +
-                        "between.",
-                )
-                AboutParagraph(
-                    "Cameras on a tailnet cannot announce themselves the way they do on your " +
-                        "WiFi, so Find your camera asks for them instead. Open one by its " +
-                        "Tailscale address once and it is waiting under Recently connected " +
-                        "after that.",
+                    "Both devices have to be on the same local network. The camera turns away " +
+                        "anything that connects from outside it, and the app will not open a " +
+                        "camera that is somewhere else.",
                 )
             }
 

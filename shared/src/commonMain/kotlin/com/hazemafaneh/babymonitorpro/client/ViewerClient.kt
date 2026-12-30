@@ -65,8 +65,7 @@ class ViewerClient(
         // multipart read loop; everything downstream still just sees decoded frames.
         val parser = MjpegParser(Bmp.MJPEG_BOUNDARY)
         // The camera drops frames for us rather than us throwing them away after they have
-        // already crossed the network, which is the entire point when the network is a
-        // mobile data plan.
+        // already crossed the network, which is the entire point when the WiFi is weak.
         val url = buildString {
             append(endpoint.baseUrl).append(Bmp.PATH_STREAM)
             if (maxFps != null) append('?').append(Bmp.QUERY_FPS).append('=').append(maxFps)

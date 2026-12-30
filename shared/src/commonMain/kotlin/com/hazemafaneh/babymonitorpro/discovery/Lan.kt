@@ -10,9 +10,11 @@ package com.hazemafaneh.babymonitorpro.discovery
  * for a while. When any of that happens the card sits on "Still looking around" over a
  * nursery phone that is up, listening, and perfectly reachable.
  *
- * So the LAN is asked as well as listened to, exactly as the tailnet is — see [Tailnet], which
- * this deliberately mirrors. The difference is which addresses are worth asking: a household
- * LAN is a /24 the device is already inside, so the sweep is bounded by construction.
+ * So the LAN is asked as well as listened to. A household LAN is a /24 the device is already
+ * inside, so the sweep is bounded by construction.
+ *
+ * This is also where "local" is defined for the whole app: [isLanAddress] decides who the
+ * camera answers, and [isLocalHost] decides what a viewer will open.
  */
 object Lan {
 
@@ -20,8 +22,9 @@ object Lan {
      * A private IPv4 address — one of this household's own, rather than something on the
      * internet.
      *
-     * Used in two directions: these are the addresses worth sweeping here, and they are the
-     * addresses the tailnet probe leaves alone because this search already covers them.
+     * Loopback counts, because the camera checks its own port that way. The 100.64.0.0/10
+     * range does not: it is what Tailscale and mobile carriers hand out, and neither is the
+     * network this house is on.
      */
     fun isLanAddress(host: String): Boolean {
         val parts = host.split('.')
@@ -39,9 +42,21 @@ object Lan {
     }
 
     /**
+     * Whether a viewer may open [host]: a LAN address, or a name only this network can answer.
+     *
+     * `.local` is resolved by asking the WiFi itself. Any other name goes to a DNS server that
+     * can point it anywhere, so it is refused rather than trusted.
+     */
+    fun isLocalHost(host: String): Boolean {
+        val name = host.trim().removeSuffix(".").lowercase()
+        return isLanAddress(name) || name == "localhost" ||
+            (name.endsWith(".local") && name.length > ".local".length)
+    }
+
+    /**
      * Addresses worth asking on this network, best first.
      *
-     * Known hosts lead, for the same reason they do on a tailnet: a camera this household has
+     * Known hosts lead: a camera this household has
      * actually connected to is evidence, and the probe reports answers as they arrive, so the
      * order decides what the parent sees first rather than merely what gets asked.
      *

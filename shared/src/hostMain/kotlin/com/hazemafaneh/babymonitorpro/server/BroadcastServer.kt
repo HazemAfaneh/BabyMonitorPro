@@ -3,12 +3,16 @@ package com.hazemafaneh.babymonitorpro.server
 import com.hazemafaneh.babymonitorpro.core.Bmp
 import com.hazemafaneh.babymonitorpro.core.nowMillis
 import com.hazemafaneh.babymonitorpro.core.platformName
+import com.hazemafaneh.babymonitorpro.discovery.Lan
 import com.hazemafaneh.babymonitorpro.protocol.BmpJson
 import com.hazemafaneh.babymonitorpro.protocol.ControlMessage
 import com.hazemafaneh.babymonitorpro.protocol.DeviceInfoResponse
 import com.hazemafaneh.babymonitorpro.protocol.decodeControlMessage
 import com.hazemafaneh.babymonitorpro.protocol.encode
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.connector
@@ -37,8 +41,9 @@ import kotlin.time.Duration.Companion.seconds
  * flows the [Broadcaster] feeds.
  *
  * Binds 0.0.0.0 because a LAN server has to be reachable from other devices on the WiFi.
- * That is the whole of the exposure — the app never forwards a port, never contacts a
- * relay, and refuses to advertise a non-private address in the pairing UI.
+ * The app never forwards a port, never contacts a relay, and refuses to advertise a
+ * non-private address in the pairing UI — and a connection that arrives from outside the
+ * local network anyway is turned away before it reaches any endpoint.
  */
 class BroadcastServer(
     private val frames: SharedFlow<ByteArray>,
@@ -48,6 +53,8 @@ class BroadcastServer(
     private val infoProvider: () -> DeviceInfoResponse,
     private val onViewerCountChanged: (Int) -> Unit,
     private val onControlMessage: (ControlMessage) -> Unit,
+    /** Whether a device at this address may connect. Replaced only by tests. */
+    private val admits: (String) -> Boolean = Lan::isLanAddress,
 ) {
     private var engine: io.ktor.server.engine.EmbeddedServer<*, *>? = null
     private val viewers = MutableStateFlow(0)
@@ -79,6 +86,20 @@ class BroadcastServer(
                 timeout = PING_TIMEOUT
             }
 
+            // Local devices only, checked once in front of every endpoint: picture, sound,
+            // control and /info alike, WebSocket upgrades included.
+            //
+            // The socket has to listen on every interface to be reachable over WiFi, and that
+            // also makes it reachable through a VPN or a forwarded router port. The address
+            // the connection really came from is what tells them apart. It is the socket's
+            // own peer and not a header, which a caller could write whatever it liked into.
+            intercept(ApplicationCallPipeline.Plugins) {
+                if (!admits(call.request.local.remoteAddress)) {
+                    call.respondText("Local network only", status = HttpStatusCode.Forbidden)
+                    finish()
+                }
+            }
+
             routing {
                 get(Bmp.PATH_INFO) {
                     // BmpJson, not a bare Json: the default instance would drop every field
@@ -90,7 +111,7 @@ class BroadcastServer(
                 }
 
                 get(Bmp.PATH_STREAM) {
-                    // Per-viewer frame rate, for someone watching over mobile data.
+                    // Per-viewer frame rate, for a viewer on a weak WiFi.
                     //
                     // Frames are *dropped*, not re-encoded. Re-encoding per viewer would mean
                     // decoding and recompressing every frame again on the nursery phone, for

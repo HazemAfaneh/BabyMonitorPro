@@ -793,7 +793,7 @@ fun SettingsScreen(
                     )
                 }
 
-                // For watching from outside the house. MJPEG sends a whole picture per
+                // For a weak or crowded WiFi. MJPEG sends a whole picture per
                 // frame, so the saving is close to linear — and "is the baby still asleep"
                 // is a question two frames a second answers perfectly well.
                 SettingRow(

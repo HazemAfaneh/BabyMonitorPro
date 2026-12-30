@@ -71,7 +71,7 @@ import com.hazemafaneh.babymonitorpro.ui.theme.Touch
  * reading, which is the honest outcome.
  *
  * The three at the bottom restart capture, so they are grouped and labelled as such: a parent
- * who drops the picture size to save mobile data should know the picture will blink first.
+ * who drops the picture size to ease a weak WiFi should know the picture will blink first.
  */
 @Composable
 fun RemoteCameraControls(

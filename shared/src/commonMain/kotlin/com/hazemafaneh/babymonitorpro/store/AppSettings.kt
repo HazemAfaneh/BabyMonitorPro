@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro.store
 
+import com.hazemafaneh.babymonitorpro.discovery.Lan
 import com.hazemafaneh.babymonitorpro.core.Bmp
 import com.hazemafaneh.babymonitorpro.core.CaptureConfig
 import com.hazemafaneh.babymonitorpro.core.Role
@@ -101,12 +102,12 @@ class AppSettings(private val store: KeyValueStore) {
     /**
      * Cameras this device has watched before, newest first.
      *
-     * This is the only way to reach a camera that mDNS cannot find, and that is not an edge
-     * case: **a tailnet carries no multicast**, so a camera reachable over Tailscale is
-     * invisible to discovery by construction, no matter how well the WiFi works. The same is
-     * true of a guest network, a mesh with client isolation, or any router that filters
-     * mDNS. Remembering what worked before turns "type an address you have to look up
+     * This is the way back to a camera that mDNS cannot find: a guest network, a mesh, or any
+     * router that filters multicast. Remembering what worked before turns "type an address you have to look up
      * somewhere else" into one tap.
+     *
+     * Local ones only. An older build could record a camera reached through a VPN, and this
+     * app no longer opens those.
      *
      * Stored as `host|port|name` per line, because this is a KeyValueStore of strings and a
      * list of at most six entries does not justify a serialiser. Host and port are
@@ -117,6 +118,7 @@ class AppSettings(private val store: KeyValueStore) {
             .orEmpty()
             .lineSequence()
             .mapNotNull(RecentCamera::parse)
+            .filter { Lan.isLocalHost(it.host) }
             .toList()
         set(value) {
             val text = value.take(MAX_RECENTS).joinToString("\n", transform = RecentCamera::encode)
@@ -144,12 +146,10 @@ class AppSettings(private val store: KeyValueStore) {
     /**
      * The most frames per second to ask a camera for, or null for everything it sends.
      *
-     * For watching from outside the house — over Tailscale from work, say — where the video
-     * is coming out of a mobile data plan. MJPEG sends a whole picture per frame, so the
-     * saving is very nearly linear: 2 fps is a sixth of the data of 12, and for "is the baby
+     * For a weak or crowded WiFi. MJPEG sends a whole picture per frame, so the saving is very nearly linear: 2 fps is a sixth of the data of 12, and for "is the baby
      * still asleep" two frames a second is plenty.
      *
-     * Null on the same WiFi, where the bandwidth is free and the smoothness is worth having.
+     * Null on a healthy WiFi, where the bandwidth is free and the smoothness is worth having.
      */
     var dataSaverFps: Int?
         get() = store.getInt(KEY_DATA_SAVER_FPS, 0).takeIf { it > 0 }
@@ -258,7 +258,7 @@ class AppSettings(private val store: KeyValueStore) {
         const val KEY_RECENTS = "recent_cameras"
         const val KEY_STARTUP_ROLE = "startup_role"
 
-        /** Six. Long enough for a house with two cameras and a tailnet address or two. */
+        /** Six. Long enough for a house with a few cameras whose addresses change. */
         const val MAX_RECENTS = 6
         const val KEY_KEEP_AWAKE = "keep_screen_awake"
         const val KEY_FRONT_CAMERA = "use_front_camera"
@@ -326,8 +326,7 @@ enum class ListenOnAlert(val label: String, val description: String) {
  * A camera this device has watched before.
  *
  * Carries the name it announced at the time, so the list reads "Nursery" rather than
- * "100.87.4.19" — which matters most for exactly the addresses discovery cannot find, since
- * a tailnet address is the least memorable string in the house.
+ * "192.168.1.42".
  */
 data class RecentCamera(
     val name: String,

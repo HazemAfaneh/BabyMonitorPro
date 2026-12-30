@@ -63,8 +63,6 @@ import com.hazemafaneh.babymonitorpro.core.PairingUri
 import com.hazemafaneh.babymonitorpro.core.isLinkLocalIpv4
 import com.hazemafaneh.babymonitorpro.client.CameraProbe
 import com.hazemafaneh.babymonitorpro.discovery.Lan
-import com.hazemafaneh.babymonitorpro.discovery.Tailnet
-import com.hazemafaneh.babymonitorpro.discovery.allLocalIpv4Addresses
 import com.hazemafaneh.babymonitorpro.discovery.createBrowser
 import com.hazemafaneh.babymonitorpro.discovery.ownLanAddresses
 import com.hazemafaneh.babymonitorpro.store.AppSettings
@@ -133,25 +131,14 @@ fun FindCameraScreen(
         searching = false
     }
 
-    // Tailscale, and any other VPN that carries no multicast.
-    //
-    // mDNS cannot reach a tailnet at all — it is a mesh of point-to-point tunnels, and
-    // multicast has nowhere to go — so a camera reachable over Tailscale can never appear in
-    // the browser's results however well it is working. It is found by asking instead: a
-    // bounded probe of the neighbouring tailnet addresses on this app's own port. It runs
-    // only when this device actually holds a 100.64.0.0/10 address, so a phone with no VPN
-    // never sends a packet it did not before.
     // Found by asking rather than by listening. mDNS stays the first route — it is instant
     // where it works and costs one multicast query — but it is not dependable enough to be
-    // the only one, so the same streaming probe the tailnet uses runs over the LAN too and
+    // the only one, so the addresses around this one are asked as well and
     // the two sets of results are merged.
     var probedLocal by remember(discoveryRound) { mutableStateOf<List<CameraEndpoint>>(emptyList()) }
     var localProbing by remember(discoveryRound) { mutableStateOf(false) }
 
-    var tailnetCameras by remember(discoveryRound) { mutableStateOf<List<CameraEndpoint>>(emptyList()) }
-    var tailnetScanning by remember(discoveryRound) { mutableStateOf(false) }
-    val ownAddresses = remember(discoveryRound) { allLocalIpv4Addresses() }
-    val onTailnet = remember(ownAddresses) { ownAddresses.any(Tailnet::isTailnetAddress) }
+    val ownAddresses = remember(discoveryRound) { ownLanAddresses() }
 
     LaunchedEffect(discoveryRound) {
         val candidates = Lan.candidates(
@@ -178,51 +165,6 @@ fun FindCameraScreen(
         }
     }
 
-    LaunchedEffect(discoveryRound, onTailnet) {
-        if (!onTailnet) return@LaunchedEffect
-        val candidates = Tailnet.candidates(
-            ownAddresses = ownAddresses,
-            // Where a camera has actually been reached before. Worth more than any guess
-            // about how Tailscale allocates.
-            knownHosts = settings.recentCameras.map { it.host },
-        )
-        if (candidates.isEmpty()) return@LaunchedEffect
-        tailnetScanning = true
-        val probe = CameraProbe()
-        val ports = listOf(settings.port, Bmp.DEFAULT_PORT, Bmp.LEGACY_PORT)
-        val record: (CameraEndpoint) -> Unit = { found ->
-            if (tailnetCameras.none { it.host == found.host }) {
-                tailnetCameras = tailnetCameras + found
-            }
-        }
-        try {
-            // The hosts that have answered before, on their own and with room to resolve a
-            // name and bring a tunnel up. A few seconds spent here is why the camera appears
-            // before the sweep rather than after it.
-            probe.probe(
-                hosts = Tailnet.known(settings.recentCameras.map { it.host }),
-                ports = ports,
-                timeoutMillis = probe.knownHostTimeoutMillis,
-                onFound = record,
-            )
-            // The port the camera settings on *this* device use, because a household that
-            // moved the port moved it everywhere.
-            // Then the blocks. This device's port first, then the default, then the port
-            // older builds used — a household mid-upgrade has one of each.
-            probe.probe(
-                hosts = candidates,
-                ports = ports,
-                // Shown the moment one answers rather than when the sweep ends. The rest of
-                // the list is several hundred addresses nobody lives at, each costing its full
-                // deadline, so returning only at the end left a camera that was up, reachable
-                // and answering sitting behind a minute and a half of other people's silence.
-                onFound = record,
-            )
-        } finally {
-            probe.close()
-            tailnetScanning = false
-        }
-    }
     val announced by remember(browser) {
         browser?.cameras ?: MutableStateFlow(emptyList<CameraEndpoint>())
     }.collectAsState()
@@ -243,7 +185,7 @@ fun FindCameraScreen(
         // Announced first, because an announcement carries the name the camera chose for
         // itself; a probe only learns that name by asking, and asks later.
         (announced + probedLocal)
-            .filterNot { it.host in own || isLinkLocalIpv4(it.host) }
+            .filterNot { it.host in own || isLinkLocalIpv4(it.host) || !Lan.isLocalHost(it.host) }
             .distinctBy { it.host }
     }
 
@@ -282,6 +224,14 @@ fun FindCameraScreen(
             onCode = { raw ->
                 val parsed = PairingUri.parse(raw) ?: return@ScanOverlay
                 scanning = false
+                if (!Lan.isLocalHost(parsed.host)) {
+                    // Said out loud: a scanner that ignores a perfectly good code just looks
+                    // broken.
+                    manualHost = "${parsed.host}:${parsed.port}"
+                    manualOpen = true
+                    error = NOT_LOCAL
+                    return@ScanOverlay
+                }
                 // The celebration navigates when it is finished. Only the scanned route
                 // gets it — typing an address in is not a moment, and a row tap is a
                 // choice the parent already knew the answer to.
@@ -416,58 +366,8 @@ fun FindCameraScreen(
                 }
             }
 
-            if (onTailnet) {
-                Spacer(Modifier.height(Space.sm))
-                DiscoveryCard(
-                    meta = when {
-                        // The count leads even while the sweep runs: something found is the
-                        // answer to the parent's question, and "scanning…" over a list of
-                        // cameras reads as though the list is not to be trusted yet.
-                        tailnetCameras.size == 1 -> "1 found"
-                        tailnetCameras.size > 1 -> "${tailnetCameras.size} found"
-                        tailnetScanning -> "scanning…"
-                        else -> "tailnet · none found"
-                    },
-                    title = "Over Tailscale",
-                    searching = tailnetScanning,
-                    onRefresh = { discoveryRound++ },
-                ) {
-                    when {
-                        // Results first, even mid-sweep. The rows arrive as they answer.
-                        tailnetCameras.isEmpty() && tailnetScanning -> EmptyNote(
-                            title = "Asking your tailnet",
-                            // Honest about the shape of it: a camera that is there answers
-                            // almost at once and appears the moment it does, while the rest
-                            // of the sweep goes on knocking on empty addresses for a while.
-                            note = "A camera that is on shows up here within a second or two. " +
-                                "The sweep keeps looking for a minute after that.",
-                        )
-
-                        tailnetCameras.isEmpty() -> EmptyNote(
-                            icon = BmpIcons.House,
-                            title = "Nothing answered",
-                            note = "The nursery device has to be on the same tailnet and " +
-                                "broadcasting. If it is, open it once by address and it will " +
-                                "be waiting under Recently connected next time.",
-                        )
-
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
-                            tailnetCameras.forEachIndexed { index, camera ->
-                                DiscoveredRow(
-                                    camera = camera,
-                                    highlighted = index == 0,
-                                    onClick = { onConnect(camera) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Everything mDNS cannot reach, which is not an edge case: a tailnet carries no
-            // multicast at all, so a camera reachable over Tailscale can never be discovered,
-            // however well the network is working. This list is how that camera gets opened
-            // — one tap, with the name it announced rather than the address it lives at.
+            // For a WiFi that filters mDNS, where the camera may not be discovered. This list
+            // opens it anyway — one tap, with the name it announced rather than the address it lives at.
             val recents = remember { settings.recentCameras }
             if (recents.isNotEmpty()) {
                 Spacer(Modifier.height(Space.sm))
@@ -520,7 +420,9 @@ fun FindCameraScreen(
                             // Show the shape wanted. "That does not look like an address"
                             // tells a tired parent nothing they can act on.
                             error = "That is not a full address. It should look like " +
-                                "192.168.1.42, a name like nursery.tailnet.ts.net, or either with :port."
+                                "192.168.1.42 or 192.168.1.42:47821."
+                        } else if (!Lan.isLocalHost(parsed.host)) {
+                            error = NOT_LOCAL
                         } else {
                             settings.lastManualHost = manualHost
                             onConnect(
@@ -1054,3 +956,7 @@ private val FOOTER_TEXT = 11.5.sp
 private val FOOTER_LINE = 17.sp
 
 private val CONTENT_MAX_WIDTH = 560.dp
+
+private const val NOT_LOCAL =
+    "That address is not on your local network. BabyMonitor Pro only connects to a camera on " +
+        "the same WiFi."

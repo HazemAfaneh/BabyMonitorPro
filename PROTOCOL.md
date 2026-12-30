@@ -15,8 +15,19 @@ Everything below is served by the device running as **Camera**. Viewers are pure
 
 ## Authentication
 
-None. Every endpoint is open to any device that can reach the port, and traffic on the LAN
-is unencrypted — v1 makes no claim beyond "it never leaves your network".
+None. Every endpoint is open to any device on the local network, and traffic on the LAN is
+unencrypted — v1 makes no claim beyond "it never leaves your network".
+
+## Local network only
+
+- **Camera.** Every request, WebSocket upgrades included, is checked against the address its
+  socket really came from. Only `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+  `169.254.0.0/16` and loopback are served; anything else gets `403`. Forwarding headers are
+  ignored.
+- **Viewer.** Opens only those same addresses, `localhost`, and `.local` names, whether typed,
+  scanned, opened from a link or remembered.
+- **Limit.** A VPN or router that gives a remote device a private address, or rewrites its
+  address to one, makes it look local. Only authentication would stop that.
 
 ---
 
@@ -169,7 +180,7 @@ Implementations: `NsdManager` (Android), `NSNetService` (iOS), JmDNS (desktop). 
 have no mDNS API, so the web viewer always uses one of the two fallbacks below — as does
 any device where discovery is blocked by network policy.
 
-**Fallback 1 — manual entry.** `host` or `host:port`.
+**Fallback 1 — manual entry.** `host` or `host:port`, local addresses only.
 
 **Fallback 2 — pairing code.** The camera screen shows both its `host:port` in plain text
 and a QR code encoding `bmpro://<host>:<port>`. Viewers with a camera scan it;

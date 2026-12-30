@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro
 
+import com.hazemafaneh.babymonitorpro.discovery.Lan
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,6 +71,12 @@ fun App() {
             val pending by DeepLinks.pending.collectAsState()
             LaunchedEffect(pending) {
                 val request = pending ?: return@LaunchedEffect
+                // A link can come from any app or web page, so it is held to the same rule as
+                // an address typed by hand.
+                if (!Lan.isLocalHost(request.endpoint.host)) {
+                    DeepLinks.consume()
+                    return@LaunchedEffect
+                }
                 target = Watch(request.endpoint, request.autoAudio, ++opened)
                 DeepLinks.consume()
                 // singleTop, because this is the alarm path and it repeats. Every tapped

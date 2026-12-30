@@ -51,9 +51,8 @@ object Bmp {
      * `GET /stream?fps=N` — the most frames per second this viewer wants.
      *
      * Absent means "everything the camera has", which is what a device on the same WiFi
-     * should get. It exists for the parent watching from work over mobile data, where the
-     * difference between 12 fps and 2 is the difference between a data plan surviving the
-     * afternoon and not.
+     * should get. It exists for a weak or crowded WiFi, where fewer whole pictures arrive
+     * better than many late ones.
      */
     const val QUERY_FPS = "fps"
 
