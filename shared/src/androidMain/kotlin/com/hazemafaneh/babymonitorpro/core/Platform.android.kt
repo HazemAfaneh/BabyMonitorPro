@@ -4,6 +4,7 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
+import android.provider.Settings
 
 /**
  * Set once from the Android Application/Activity. Kept here rather than threaded through
@@ -26,6 +27,14 @@ object AndroidPlatformContext {
 actual fun platformName(): String = "Android"
 
 actual fun defaultDeviceName(): String {
+    // The name the owner sees in the phone's own settings, "Galaxy A56 5G" rather than
+    // "samsung SM-A566B". A model number tells a parent nothing about which phone it is.
+    val chosen = AndroidPlatformContext.applicationContext?.let { context ->
+        runCatching { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) }
+            .getOrNull()
+    }
+    if (!chosen.isNullOrBlank()) return chosen.trim()
+
     val model = Build.MODEL?.trim().orEmpty()
     val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
     return when {

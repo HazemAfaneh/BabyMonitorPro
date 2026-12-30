@@ -1,5 +1,6 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -224,6 +225,11 @@ fun SettingsScreen(
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
+            // A column, not the whole width of a tablet: a label at one edge and its switch at
+            // the other, a foot apart, is a row the eye loses halfway across.
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = CONTENT_MAX_WIDTH)
+            .fillMaxWidth()
             .padding(horizontal = window.gutter())
             .padding(vertical = tvOverscan()),
     ) {
@@ -489,7 +495,7 @@ fun SettingsScreen(
                         plateGlyph = tints.sky.glyph,
                         label = "Port $port",
                         value = if (state.running) {
-                            "Takes effect the next time broadcasting starts"
+                            "Applied on the camera screen; viewers reconnect"
                         } else {
                             "Change it if something else holds this one"
                         },
@@ -567,7 +573,7 @@ fun SettingsScreen(
                     Text(
                         // Said plainly rather than restarting the stream underneath a parent
                         // who is mid-pairing. Capture geometry is fixed when the camera binds.
-                        text = "Takes effect the next time broadcasting starts.",
+                        text = "Applied when you go back to the camera screen. The picture blinks.",
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = HELPER_TEXT),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1375,6 +1381,7 @@ private val PRIVACY_LINE = 17.sp
 private val PRIVACY_ICON = 16.dp
 private val PRIVACY_V_PADDING = 15.dp
 private val PRIVACY_MAX_WIDTH = 640.dp
+private val CONTENT_MAX_WIDTH = 720.dp
 private val ROWS_H_PADDING = 18.dp
 private val ROWS_V_PADDING = 6.dp
 private val ROW_HEIGHT = 60.dp

@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro.ui.screens
 
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +94,7 @@ import org.koin.compose.koinInject
  * the fallback competed for attention with the good path — and on web, where discovery
  * cannot work at all, the only route that *does* work was the one buried at the bottom.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun FindCameraScreen(
     onConnect: (CameraEndpoint) -> Unit,
@@ -213,6 +216,7 @@ fun FindCameraScreen(
     }
 
     if (scanning) {
+        BackHandler { scanning = false }
         ScanOverlay(
             denied = scannerDenied,
             onCancel = { scanning = false },
@@ -368,7 +372,11 @@ fun FindCameraScreen(
 
             // For a WiFi that filters mDNS, where the camera may not be discovered. This list
             // opens it anyway — one tap, with the name it announced rather than the address it lives at.
-            val recents = remember { settings.recentCameras }
+            //
+            // Minus what is already listed above: the same camera twice, one tap apart, asks
+            // a parent to work out a difference that is not there.
+            val remembered = remember { settings.recentCameras }
+            val recents = remembered.filterNot { known -> onScreen.any { it.host == known.host } }
             if (recents.isNotEmpty()) {
                 Spacer(Modifier.height(Space.sm))
                 DiscoveryCard(
@@ -528,7 +536,7 @@ private fun DiscoveryCard(
                             fontFamily = FontFamily.Monospace,
                             fontSize = META_TEXT,
                         ),
-                        color = MaterialTheme.colorScheme.outline,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }

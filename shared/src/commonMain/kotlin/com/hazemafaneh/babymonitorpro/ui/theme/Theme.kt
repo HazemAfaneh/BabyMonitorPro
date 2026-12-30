@@ -101,7 +101,8 @@ private val DayColors = lightColorScheme(
     // Rows, disabled plates, the QR plate.
     surfaceVariant = Color(0xFFF4F1EA),
     // Labels, metadata, timestamps. Never a value the parent has to read across a room.
-    onSurfaceVariant = Color(0xFF8A7A66),
+    // 5.3:1 on the cream ground: the old value sat at 3.9:1, too faint for 12sp text.
+    onSurfaceVariant = Color(0xFF756651),
     // Field borders and unselected controls.
     outline = Color(0xFFDFD3C2),
     // The card border, which is where all of this scheme's structure lives.

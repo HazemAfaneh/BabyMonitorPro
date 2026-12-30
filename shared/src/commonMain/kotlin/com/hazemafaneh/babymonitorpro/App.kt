@@ -1,5 +1,7 @@
 package com.hazemafaneh.babymonitorpro
 
+import com.hazemafaneh.babymonitorpro.ui.SystemBars
+import androidx.navigation.compose.currentBackStackEntryAsState
 import com.hazemafaneh.babymonitorpro.discovery.Lan
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +60,10 @@ fun App() {
 
         BabyMonitorTheme(night = night) {
             val navController = rememberNavController()
+
+            // The live view is black behind the clock whichever scheme is on.
+            val entry by navController.currentBackStackEntryAsState()
+            SystemBars(darkIcons = !night && entry?.destination?.route != Routes.LIVE)
 
             // Only from the screen that asked. A double tap on Back used to pop twice, and the
             // second one took the home screen with it — leaving a blank window and no way out.

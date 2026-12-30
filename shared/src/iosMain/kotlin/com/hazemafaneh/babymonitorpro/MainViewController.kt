@@ -16,6 +16,11 @@ fun MainViewController() = ComposeUIViewController {
     App()
 }
 
+/** Called from Swift with a `bmpro://` link. Anything else is ignored. */
+fun openLink(url: String) {
+    DeepLinks.offerUri(url)
+}
+
 /**
  * Held in a property because `UNUserNotificationCenter.delegate` is a weak reference: a
  * delegate created inline is collected the moment this function returns, and the taps then

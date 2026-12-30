@@ -53,6 +53,8 @@ data class BmpTints(
      * colour in the app that is allowed to mean nothing at all.
      */
     val joy: Color,
+    /** Marks and small text on [joy]. */
+    val onJoy: Color,
 )
 
 /**
@@ -93,6 +95,7 @@ internal val DayTints = BmpTints(
         contentMuted = Color(0xFF3F7A62),
     ),
     joy = Color(0xFFFFD84D),
+    onJoy = Color(0xFF5A4415),
 )
 
 /**
@@ -117,6 +120,8 @@ internal val NightTints = run {
         grape = collapsed,
         leaf = collapsed,
         joy = Color(0xFF6E5228),
+        // Light on dark at night. The day's brown on this plate could not be read at all.
+        onJoy = Color(0xFFF3E3C3),
     )
 }
 

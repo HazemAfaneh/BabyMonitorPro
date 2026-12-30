@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -69,7 +68,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 IconPlate(
                     icon = BmpIcons.Crib,
                     fill = tints.joy,
-                    contentColor = MARK_CONTENT,
+                    contentColor = BmpTheme.tints.onJoy,
                     size = PlateSize.large,
                 )
                 Spacer(Modifier.width(Space.sm))
@@ -242,8 +241,6 @@ private fun Credit(name: String) {
 
 private val CONTENT_MAX_WIDTH = 420.dp
 
-/** The brown the cot is drawn in on its lemon plate, as on the Monitor tab. */
-private val MARK_CONTENT = Color(0xFF5A4415)
 private val TITLE_TEXT = 24.sp
 private val NAME_TEXT = 15.sp
 private val BODY_TEXT = 12.5.sp

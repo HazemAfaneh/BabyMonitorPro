@@ -622,12 +622,16 @@ private fun PairCard(state: BroadcastState, window: WindowClass) {
     ) {
         if (address == null) {
             Text(
-                // Two different silences. With the port taken there is nothing to wait for
+                // Three different silences. Off air there is no address to give yet. With the port taken there is nothing to wait for
                 // and saying so stops the parent watching the card; otherwise the address is
                 // withheld rather than guessed at — a 169.254 address is private, so the old
                 // filter accepted it, but nothing on the WiFi can reach one, and offering it
                 // hands the viewer an address that can only refuse.
-                text = if (state.portUnavailable) "No address yet" else "Waiting for the network…",
+                text = when {
+                    state.portUnavailable -> "No address yet"
+                    state.running -> "Waiting for the network…"
+                    else -> "The address and code appear here once you start broadcasting."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
